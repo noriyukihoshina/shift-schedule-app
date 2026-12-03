@@ -2611,14 +2611,21 @@ document.addEventListener('DOMContentLoaded', () => {
         headHtml += `
             </tr>
             <tr>
-                <th class="prev-col-header">前7</th>
-                <th class="prev-col-header">前6</th>
-                <th class="prev-col-header">前5</th>
-                <th class="prev-col-header">前4</th>
-                <th class="prev-col-header">前3</th>
-                <th class="prev-col-header">前2</th>
-                <th class="prev-col-header">前1</th>
         `;
+        // ★ ユーザー指示 (ver.37.1): 前ターム最終7日間のヘッダーを「前7〜前1」ではなく実日付（例: 第11タームなら 12/30〜1/5）＋曜日で表示
+        const prevWeekdays = ['日', '月', '火', '水', '木', '金', '土'];
+        const firstDateObj = (term && term.dates && term.dates[0] && term.dates[0].dateObj)
+            ? new Date(term.dates[0].dateObj.getTime())
+            : new Date((document.getElementById('termStartDate')?.value || currentWorkingStartDate || '2026-04-01') + 'T00:00:00');
+        for (let pOffset = 7; pOffset >= 1; pOffset--) {
+            const pd = new Date(firstDateObj.getTime());
+            pd.setDate(pd.getDate() - pOffset);
+            const pm = pd.getMonth() + 1;
+            const pday = pd.getDate();
+            const pw = prevWeekdays[pd.getDay()];
+            const pColorStyle = pd.getDay() === 0 ? 'color:#dc2626;' : (pd.getDay() === 6 ? 'color:#2563eb;' : '');
+            headHtml += `<th class="prev-col-header" title="前ターム実績 (${pm}/${pday} ${pw})" style="${pColorStyle}"><div class="day-label">${pm}/${pday}</div><div class="day-weekday"><small>${pw}</small></div></th>`;
+        }
 
         for (let d = 0; d < NUM_DAYS; d++) {
             const di = term.dates[d];
