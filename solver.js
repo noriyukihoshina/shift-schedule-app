@@ -2544,7 +2544,9 @@ class ShiftScheduler {
         };
 
         for (const grp of groups) {
-            const isLastTermOfMonth = grp.dayIndices.includes(grp.totalMonthDays - 1) || (grp.dayIndices.length >= grp.totalMonthDays);
+            // ★ ユーザー指示 (ver.37.0): grp.dayIndices はターム内インデックス(0..27)であり月日(1..31)ではないため、
+            // 実際のカレンダー日付 this.dates[dIdx].day === grp.totalMonthDays で厳密に月末締めタームを判定する！
+            const isLastTermOfMonth = grp.dayIndices.some(dIdx => this.dates[dIdx] && this.dates[dIdx].day === grp.totalMonthDays) || (grp.dayIndices.length >= grp.totalMonthDays);
             const daysInTerm = grp.dayIndices.length;
 
             let alreadyObtainedInPast = 0;

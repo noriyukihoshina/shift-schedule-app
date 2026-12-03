@@ -1768,3 +1768,20 @@ tr.floor-boundary-row td {
 .master-sync-mega-btn:active {
     transform: translateY(1px) scale(0.99) !important;
 }
+
+/* ====================================================
+   ★ ユーザー指示 (ver.37.0): 全テーブル スタッフ1人飛ばし薄グレー背景（ゼブラストライプ）
+   横移動時の行の取り違えを防止（特殊勤務色・青網掛け・単発勤務・前ターム実績・ST階見出しは保護）
+   ==================================================== */
+body .sheet-table tbody tr.staff-zebra-even td:not(.prev-col-cell):not(.conflict-highlight):not(.cell-single-work):not([class*="cell-special-"]):not([data-sym="早"]):not([data-sym="ハヤ"]):not([data-sym="遅"]):not([data-sym="E"]):not([rowspan]):not(.holiday-alert-cell) {
+    background-color: #edf2f7 !important;
+}
+body .sheet-table tbody tr.staff-zebra-even td.sticky-col-1:not([rowspan]),
+body .sheet-table tbody tr.staff-zebra-even td.sticky-col-2 {
+    background-color: #e2e8f0 !important;
+}
+@media print {
+    body .sheet-table tbody tr.staff-zebra-even td {
+        background-color: transparent !important;
+    }
+}

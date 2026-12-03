@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>勤務予定表 自動作成システム - 1階病棟</title>
-    <link rel="stylesheet" href="style.css?v=20261126_212000">
+    <link rel="stylesheet" href="style.css?v=20261203_220200">
 </head>
 <body class="theme-1f">
 
@@ -163,17 +163,17 @@
                     <span class="palette-label" style="font-size: 0.82rem; font-weight: 700; color: #475569;">🎨 記号パレット:</span>
                     <button class="palette-btn selected" data-sym="休" title="公休">休</button>
                     <button class="palette-btn" data-sym="有" title="有給休暇">有</button>
-                    <button class="palette-btn" data-sym="○" title="日勤（基本勤務）">○</button>
+                    <button class="palette-btn" data-sym="○" title="日勤 (8:30〜17:00)">○</button>
                     <button class="palette-btn" data-sym="ー" title="勤務対象外（異動・退職等。出勤・公休カウントから完全除外）" style="background:#f1f5f9; border-color:#cbd5e1; color:#64748b; font-weight:800;">ー</button>
                     <button class="palette-btn palette-btn-protect" data-sym="P" title="P（プロテクト保護）: クリックしたセルの勤務を赤文字で固定保護／解除します（他の勤務の誤上書き防止）" style="background:#fdf2f8; border-color:#f472b6; color:#be185d; font-weight:800;">🛡️ P</button>
                     <button class="palette-btn" data-sym="出張" title="出張">出張</button>
-                    <button class="palette-btn" data-sym="早" title="早番 (7:00〜15:30)">早</button>
-                    <button class="palette-btn" data-sym="遅" title="遅番 (11:00〜19:30)">遅</button>
-                    <button class="palette-btn" data-sym="E" title="イブニング (13:00〜21:30)">E</button>
+                    <button class="palette-btn" data-sym="早" title="早出 (7:00〜15:30)">早</button>
+                    <button class="palette-btn" data-sym="遅" title="遅出 (10:30〜19:00)">遅</button>
+                    <button class="palette-btn" data-sym="E" title="イブニング (12:30〜21:00)">E</button>
                     <button class="palette-btn" data-sym="8時" title="8:00開始勤務">8時</button>
-                    <button class="palette-btn" data-sym="ハヤ" title="手当なし早番 (7:00〜15:30)" style="background:#fff7ed; border-color:#fdba74; color:#c2410c;">ハヤ</button>
-                    <button class="palette-btn" data-sym="オソ" title="手当なし遅番 (11:00〜19:30)" style="background:#f0f9ff; border-color:#7dd3fc; color:#0369a1;">オソ</button>
-                    <button class="palette-btn" data-sym="イブ" title="手当なしイブニング (13:00〜21:30)" style="background:#faf5ff; border-color:#d8b4fe; color:#7e22ce;">イブ</button>
+                    <button class="palette-btn" data-sym="ハヤ" title="手当なし早出 (7:00〜15:30)" style="background:#fff7ed; border-color:#fdba74; color:#c2410c;">ハヤ</button>
+                    <button class="palette-btn" data-sym="オソ" title="手当なし遅出 (10:30〜19:00)" style="background:#f0f9ff; border-color:#7dd3fc; color:#0369a1;">オソ</button>
+                    <button class="palette-btn" data-sym="イブ" title="手当なしイブニング (12:30〜21:00)" style="background:#faf5ff; border-color:#d8b4fe; color:#7e22ce;">イブ</button>
                     <span style="color: #cbd5e1; margin: 0 4px;">|</span>
                     <!-- ★ 半日勤務記号 -->
                     <button class="palette-btn" data-sym="○/休" title="半日出勤 + 半日公休 (各0.5日)" style="background:#f0fdf4; border-color:#86efac; color:#166534;">○/休</button>
@@ -270,13 +270,13 @@
                     <span class="palette-label" style="font-size: 0.82rem; font-weight: 700; color: #475569;">🎨 記号パレット:</span>
                     <button class="palette-btn output-palette-btn selected" data-sym="休" title="公休">休</button>
                     <button class="palette-btn output-palette-btn" data-sym="有" title="有給休暇">有</button>
-                    <button class="palette-btn output-palette-btn" data-sym="○" title="日勤（基本勤務）">○</button>
+                    <button class="palette-btn output-palette-btn" data-sym="○" title="日勤 (8:30〜17:00)">○</button>
                     <button class="palette-btn output-palette-btn" data-sym="ー" title="勤務対象外（異動・退職等。出勤・公休カウントから完全除外）" style="background:#f1f5f9; border-color:#cbd5e1; color:#64748b; font-weight:800;">ー</button>
                     <button class="palette-btn output-palette-btn palette-btn-protect" data-sym="P" title="P（プロテクト保護）: クリックしたセルの勤務を赤文字で固定保護／解除します（他の勤務の誤上書き防止）" style="background:#fdf2f8; border-color:#f472b6; color:#be185d; font-weight:800;">🛡️ P</button>
                     <button class="palette-btn output-palette-btn" data-sym="出張" title="出張">出張</button>
-                    <button class="palette-btn output-palette-btn" data-sym="早" title="早番 (7:00〜15:30)">早</button>
-                    <button class="palette-btn output-palette-btn" data-sym="遅" title="遅番 (11:00〜19:30)">遅</button>
-                    <button class="palette-btn output-palette-btn" data-sym="E" title="イブニング (13:00〜21:30)">E</button>
+                    <button class="palette-btn output-palette-btn" data-sym="早" title="早出 (7:00〜15:30)">早</button>
+                    <button class="palette-btn output-palette-btn" data-sym="遅" title="遅出 (10:30〜19:00)">遅</button>
+                    <button class="palette-btn output-palette-btn" data-sym="E" title="イブニング (12:30〜21:00)">E</button>
                     <button class="palette-btn output-palette-btn" data-sym="8時" title="8:00開始勤務">8時</button>
                     <button class="palette-btn output-palette-btn" data-sym="ハヤ" title="手当なし早番" style="background:#fff7ed; border-color:#fdba74; color:#c2410c;">ハヤ</button>
                     <button class="palette-btn output-palette-btn" data-sym="オソ" title="手当なし遅番" style="background:#f0f9ff; border-color:#7dd3fc; color:#0369a1;">オソ</button>
@@ -371,13 +371,13 @@
                     <span class="palette-label" style="font-size: 0.82rem; font-weight: 700; color: #475569;">🎨 記号パレット:</span>
                     <button class="palette-btn check-palette-btn selected" data-sym="休" title="公休">休</button>
                     <button class="palette-btn check-palette-btn" data-sym="有" title="有給休暇">有</button>
-                    <button class="palette-btn check-palette-btn" data-sym="○" title="日勤（基本勤務）">○</button>
+                    <button class="palette-btn check-palette-btn" data-sym="○" title="日勤 (8:30〜17:00)">○</button>
                     <button class="palette-btn check-palette-btn" data-sym="ー" title="勤務対象外（異動・退職等。出勤・公休カウントから完全除外）" style="background:#f1f5f9; border-color:#cbd5e1; color:#64748b; font-weight:800;">ー</button>
                     <button class="palette-btn check-palette-btn palette-btn-protect" data-sym="P" title="P（プロテクト保護）: クリックしたセルの勤務を赤文字で固定保護／解除します（他の勤務の誤上書き防止）" style="background:#fdf2f8; border-color:#f472b6; color:#be185d; font-weight:800;">🛡️ P</button>
                     <button class="palette-btn check-palette-btn" data-sym="出張" title="出張">出張</button>
-                    <button class="palette-btn check-palette-btn" data-sym="早" title="早番 (7:00〜15:30)">早</button>
-                    <button class="palette-btn check-palette-btn" data-sym="遅" title="遅番 (11:00〜19:30)">遅</button>
-                    <button class="palette-btn check-palette-btn" data-sym="E" title="イブニング (13:00〜21:30)">E</button>
+                    <button class="palette-btn check-palette-btn" data-sym="早" title="早出 (7:00〜15:30)">早</button>
+                    <button class="palette-btn check-palette-btn" data-sym="遅" title="遅出 (10:30〜19:00)">遅</button>
+                    <button class="palette-btn check-palette-btn" data-sym="E" title="イブニング (12:30〜21:00)">E</button>
                     <button class="palette-btn check-palette-btn" data-sym="8時" title="8:00開始勤務">8時</button>
                     <button class="palette-btn check-palette-btn" data-sym="ハヤ" title="手当なし早番" style="background:#fff7ed; border-color:#fdba74; color:#c2410c;">ハヤ</button>
                     <button class="palette-btn check-palette-btn" data-sym="オソ" title="手当なし遅番" style="background:#f0f9ff; border-color:#7dd3fc; color:#0369a1;">オソ</button>
@@ -665,8 +665,8 @@
             theme: 'theme-1f'
         };
     </script>
-    <script src="solver.js?v=20261128_121700"></script>
-    <script src="app.js?v=20261128_135400"></script>
+    <script src="solver.js?v=20261203_220200"></script>
+    <script src="app.js?v=20261203_220200"></script>
 </body>
 </html>
 

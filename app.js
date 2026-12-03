@@ -2635,7 +2635,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         let bodyHtml = '';
         staffList.forEach((staff, sIdx) => {
-            const rowClass = staff.isUnused ? 'row-unused' : '';
+            const zebraCls = (sIdx % 2 === 1) ? 'staff-zebra-even' : '';
+            const rowClass = [staff.isUnused ? 'row-unused' : '', zebraCls].filter(Boolean).join(' ');
             bodyHtml += `<tr class="${rowClass}" draggable="true" data-s="${sIdx}" style="cursor:move;">`;
             bodyHtml += `<td class="sticky-col-1 text-center" style="padding:2px;">
                 <label class="toggle-switch" title="不使用（ONで勤務表・出力から除外）">
@@ -5792,7 +5793,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     // 添付3の太い黒境界線！
                     const rowBorderB = isLastInFloor ? 'border-bottom: 3.5px solid #1e293b !important;' : '';
 
-                    bodyHtml += `<tr class="${isLastInFloor ? 'st-floor-last-row' : ''}" style="${rowBorderB}">`;
+                    const zebraCls = (idxInFl % 2 === 1) ? 'staff-zebra-even' : '';
+                    bodyHtml += `<tr class="${[isLastInFloor ? 'st-floor-last-row' : '', zebraCls].filter(Boolean).join(' ')}" style="${rowBorderB}">`;
                     if (idxInFl === 0) {
                         bodyHtml += `<td class="sticky-col-1 border-thick-right" rowspan="${flStaffIndices.length}" style="background:${fl.bg}; color:${fl.color}; font-weight:800; font-size:0.95rem; text-align:center; vertical-align:middle; ${rowBorderB}">${fl.label}</td>`;
                     }
@@ -5870,8 +5872,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 const staffStat = stats.staffStats[s];
                 const isLastStaff = (outIdx === validStaffIndices.length - 1);
                 const rowBottomCls = isLastStaff ? 'border-thick-bottom' : '';
+                const zebraCls = (outIdx % 2 === 1) ? 'staff-zebra-even' : '';
 
-                bodyHtml += `<tr>`;
+                bodyHtml += `<tr class="${zebraCls}">`;
                 bodyHtml += `<td class="sticky-col-1 font-mono ${rowBottomCls}">${outIdx + 1}</td>`;
                 bodyHtml += `<td class="sticky-col-2 border-thick-right ${rowBottomCls}">${staff.name}</td>`;
 
@@ -8466,12 +8469,13 @@ function renderMasterIntegrationView() {
                 </tr>`;
             }
 
-            orderedStaffList.forEach(item => {
+            orderedStaffList.forEach((item, oIdx) => {
                 const s = item.staff;
                 const secBadgeBg = item.sec === 'PT A' ? '#e0e7ff' : (item.sec === 'PT B' ? '#ede9fe' : (item.sec === 'OT A' ? '#fae8ff' : (item.sec === 'OT B' ? '#fce7f3' : (item.isST ? '#fdf2f8' : (item.isHa ? '#d1fae5' : '#f1f5f9')))));
                 const secBadgeColor = item.sec === 'PT A' ? '#3730a3' : (item.sec === 'PT B' ? '#5b21b6' : (item.sec === 'OT A' ? '#86198f' : (item.sec === 'OT B' ? '#9d174d' : (item.isST ? '#be185d' : (item.isHa ? '#065f46' : '#475569')))));
+                const zebraCls = (oIdx % 2 === 1) ? ' staff-zebra-even' : '';
 
-                html += `<tr class="master-detail-row master-detail-${fc.id}" style="display:${isExp ? 'table-row' : 'none'}; background:#ffffff;">
+                html += `<tr class="master-detail-row master-detail-${fc.id}${zebraCls}" style="display:${isExp ? 'table-row' : 'none'}; background:#ffffff;">
                     <td class="sticky-col-1" style="background:${secBadgeBg}; color:${secBadgeColor}; font-size:0.75rem; font-weight:700; text-align:center; border-right:1px solid #cbd5e1;">${item.sec}</td>
                     <td class="sticky-col-2" style="background:#ffffff; font-weight:600; text-align:left; border-right:2px solid #475569; padding-left:8px;">${escapeHtmlText(s.name)}</td>`;
 
@@ -8671,7 +8675,9 @@ function renderMasterIntegrationView() {
         // ==========================================
         // 1. (病棟)出勤人数合計
         html += `<tr style="background:#f1f5f9; font-weight:700; border-top: 3px solid #334155;">
-            <th class="sticky-col-1" rowspan="6" style="background:#e2e8f0; color:#0f172a; font-size:1.05rem; font-weight:900; vertical-align:middle; text-align:center; border-right:1px solid #cbd5e1; width:44px; min-width:44px; max-width:44px;">集計</th>
+            <th class="sticky-col-1" rowspan="6" style="background:#e2e8f0; color:#0f172a; font-size:1.05rem; font-weight:900; vertical-align:middle; text-align:center; border-right:1px solid #cbd5e1; width:44px; min-width:44px; max-width:44px; line-height:1.3;">
+                <div style="writing-mode: vertical-rl; text-orientation: upright; letter-spacing: 3px; margin: 0 auto; display: inline-block;">病棟集計</div>
+            </th>
             <td class="sticky-col-2" style="background:#f8fafc; color:#0f172a !important; border-right:2px solid #475569; font-weight:800; font-size:0.85rem; width:125px; min-width:125px; max-width:125px; padding:2px 4px; white-space:nowrap;">(病棟)出勤人数合計</td>`;
         for (let d = 0; d < numDays; d++) {
             const thickCls = getDayBorderClass(d);
