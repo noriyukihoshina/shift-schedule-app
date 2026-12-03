@@ -8362,12 +8362,7 @@ function renderMasterIntegrationView() {
 
             // サマリー行1: ±補正 (5行目相当)
             html += `<tr style="background:${fc.bg}; font-weight:700;">
-                <td class="sticky-col-1" rowspan="8" style="background:${fc.headerBg}; color:${fc.badgeColor}; font-size:0.95rem; font-weight:800; vertical-align:middle; text-align:center; border-right:1px solid ${fc.border}; width:44px; min-width:44px; max-width:44px;">
-                    <a href="${fc.id}.html?from=master&term=${curStartDate}" class="master-dept-link" title="${fc.label}病棟テーブルを開く（選択中のタームを連動）" style="color:${fc.badgeColor}; text-decoration:none; display:flex; flex-direction:column; align-items:center; gap:2px; cursor:pointer;">
-                        <span>${fc.label}</span>
-                        <span style="font-size:0.68rem; background:#ffffff; border:1px solid ${fc.border}; border-radius:4px; padding:1px 3px; font-weight:700; box-shadow:0 1px 2px rgba(0,0,0,0.06);">↗開く</span>
-                    </a>
-                </td>
+                <td class="sticky-col-1" rowspan="8" style="background:${fc.headerBg}; color:${fc.badgeColor}; font-size:0.95rem; font-weight:800; vertical-align:middle; text-align:center; border-right:1px solid ${fc.border}; width:44px; min-width:44px; max-width:44px;">${fc.label}</td>
                 <td class="sticky-col-2" style="background:${fc.bg}; color:#1e293b; border-right:2px solid #475569; font-weight:700; width:125px; min-width:125px; max-width:125px;">±補正</td>`;
             for (let d = 0; d < numDays; d++) {
                 const thickCls = getDayBorderClass(d);
@@ -8457,9 +8452,6 @@ function renderMasterIntegrationView() {
                         <button type="button" class="btn btn-outline toggle-master-floor-btn" data-floor="${fc.id}" style="width:100%; font-size:0.75rem; padding:2px 6px; font-weight:700; background:${isExp ? '#f1f5f9' : '#ffffff'}; color:${fc.badgeColor}; border-color:${fc.border}; box-shadow: 0 1px 2px rgba(0,0,0,0.05); cursor:pointer;">
                             ${isExp ? '▲折りたたむ' : '⚡表示する'}
                         </button>
-                        <a href="${fc.id}.html?from=master&term=${curStartDate}" class="btn btn-outline" style="width:100%; box-sizing:border-box; font-size:0.72rem; padding:2px 4px; font-weight:700; text-align:center; text-decoration:none; background:#ffffff; color:${fc.badgeColor}; border-color:${fc.border}; box-shadow:0 1px 2px rgba(0,0,0,0.05);" title="${fc.label}病棟テーブルを別画面で開く（選択中のタームを連動）">
-                            🔗 ${fc.label}を開く
-                        </a>
                     </div>
                 </td>`;
             for (let d = 0; d < numDays; d++) {
