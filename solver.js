@@ -51,18 +51,6 @@ function isHalfDuty(sym) {
     return HALF_DUTY_SYMBOLS.includes(sym);
 }
 
-// ★ Aチーム判定ヘルパー（1〜3階: PT A / OT A、南病棟: 南2 / PT2 / OT2）
-function isTeamAStaff(staff, isSouth = false) {
-    if (!staff) return false;
-    if (isSouth) {
-        const fl = staff.subFloor || staff.floor || '';
-        if (fl === '南3' || fl.includes('南3')) return false;
-        if (fl === '南2' || fl.includes('南2')) return true;
-    }
-    const sec = staff.section || '';
-    return (sec === 'PT A' || sec === 'OT A' || sec.includes('A') || (isSouth && sec.includes('2')));
-}
-
 // 休日判定（休、有、夏リフ上1〜5、冬リフ下1〜3、または半日休）
 function isHolidaySymbol(sym) {
     if (!sym) return false;
@@ -2665,23 +2653,19 @@ class ShiftScheduler {
                         if (otherRolesWorking < 1) continue; // 役職不在を完全防止！
                     }
 
-                    // 2. スケ可保護: スケ可スタッフが休む場合、当日に別のスケ可が日勤(○)で維持されること（全体2名以上、かつAチームスケ可1名以上）
+                    // 2. スケ可保護: スケ可スタッフが休む場合、当日に別のスケ可が日勤(○)で維持されること（STは各階1名以上、全体は2名以上）
                     if (st.canSched) {
                         let otherSchedWorking = 0;
-                        let otherSchedAWorking = 0;
-                        const stIsTeamA = !this.isST && !this.isLife && isTeamAStaff(st, this.isSouth);
                         for (const otherS of activeStaffIndices) {
                             if (otherS === sIdx) continue;
                             const ost = this.staffList[otherS];
                             const osym = this.grid[otherS][d].symbol;
                             if (ost.canSched && (this.isST ? isWorkSymbol(osym) : osym === SYMBOLS.WORK)) {
                                 otherSchedWorking++;
-                                if (stIsTeamA && isTeamAStaff(ost, this.isSouth)) otherSchedAWorking++;
                             }
                         }
                         const minSched = this.isST ? 1 : 2;
                         if (otherSchedWorking < minSched) continue; // スケ可不足を防止！
-                        if (stIsTeamA && otherSchedAWorking < 1) continue; // Aチームスケ可0名を防止！
                     }
 
                     // 3. 専従保護: 専従スタッフが休む場合、当日に別の専従が出勤維持されること（STは全社2名出勤のため1名以上、通常は2名以上）
@@ -3098,20 +3082,16 @@ class ShiftScheduler {
                         }
                     }
 
-                    // スケ可保護：このスタッフを特殊勤務にしても、当日のスケ可かつ○が2名以上（かつAチームスケ可が1名以上）残るか
+                    // スケ可保護：このスタッフを特殊勤務にしても、当日のスケ可かつ○が2名以上残るか
                     if (this.staffList[s].canSched) {
                         let remainingSchedWork = 0;
-                        let remainingSchedAWork = 0;
-                        const sIsTeamA = !this.isST && !this.isLife && isTeamAStaff(this.staffList[s], this.isSouth);
                         for (let otherS = 0; otherS < this.numStaff; otherS++) {
                             if (otherS === s || this.staffList[otherS].isUnused) continue;
                             if (this.staffList[otherS].canSched && this.grid[otherS][d].symbol === SYMBOLS.WORK) {
                                 remainingSchedWork++;
-                                if (sIsTeamA && isTeamAStaff(this.staffList[otherS], this.isSouth)) remainingSchedAWork++;
                             }
                         }
                         if (remainingSchedWork < 2) continue;
-                        if (sIsTeamA && remainingSchedAWork < 1) continue;
                     }
 
                     // 翌日休みの検証（翌日が期間外、または既に休日か、あるいは翌日を休日にスワップ可能か）
@@ -3127,17 +3107,13 @@ class ShiftScheduler {
                         let schedOkNext = true;
                         if (this.staffList[s].canSched) {
                             let nextSchedWork = 0;
-                            let nextSchedAWork = 0;
-                            const sIsTeamA = !this.isST && !this.isLife && isTeamAStaff(this.staffList[s], this.isSouth);
                             for (let otherS = 0; otherS < this.numStaff; otherS++) {
                                 if (otherS === s || this.staffList[otherS].isUnused) continue;
                                 if (this.staffList[otherS].canSched && this.grid[otherS][d + 1].symbol === SYMBOLS.WORK) {
                                     nextSchedWork++;
-                                    if (sIsTeamA && isTeamAStaff(this.staffList[otherS], this.isSouth)) nextSchedAWork++;
                                 }
                             }
                             if (nextSchedWork < 2) schedOkNext = false;
-                            if (sIsTeamA && nextSchedAWork < 1) schedOkNext = false;
                         }
 
                         if (schedOkNext) {
@@ -3432,20 +3408,16 @@ class ShiftScheduler {
                             }
                         }
 
-                        // スケ可保護（全体2名以上＆Aチーム1名以上）
+                        // スケ可保護
                         if (this.staffList[s].canSched) {
                             let remainingSchedWork = 0;
-                            let remainingSchedAWork = 0;
-                            const sIsTeamA = !this.isST && !this.isLife && isTeamAStaff(this.staffList[s], this.isSouth);
                             for (let otherS = 0; otherS < this.numStaff; otherS++) {
                                 if (otherS === s || this.staffList[otherS].isUnused) continue;
                                 if (this.staffList[otherS].canSched && this.grid[otherS][d].symbol === SYMBOLS.WORK) {
                                     remainingSchedWork++;
-                                    if (sIsTeamA && isTeamAStaff(this.staffList[otherS], this.isSouth)) remainingSchedAWork++;
                                 }
                             }
                             if (remainingSchedWork < 2) continue;
-                            if (sIsTeamA && remainingSchedAWork < 1) continue;
                         }
 
                         // ★ 1勤（前日も翌日も休日）には特殊勤務を自動で一切振らない
@@ -3516,21 +3488,17 @@ class ShiftScheduler {
                     const cand = candidates[i];
                     const chosen = cand.staffIndex;
 
-                    // ★ リアルタイムスケ可日勤残存チェック（同日にスケ可スタッフが複数特殊勤務に選ばれ、日勤○が2名未満またはAチーム0名になるのを完全防止！）
+                    // ★ リアルタイムスケ可日勤残存チェック（同日にスケ可スタッフが複数特殊勤務に選ばれ、日勤○が2名未満に激減するのを完全防止！）
                     if (this.staffList[chosen].canSched) {
                         let remSchedWorkNow = 0;
-                        let remSchedAWorkNow = 0;
-                        const chosenIsTeamA = !this.isST && !this.isLife && isTeamAStaff(this.staffList[chosen], this.isSouth);
                         for (let otherS = 0; otherS < this.numStaff; otherS++) {
                             if (otherS === chosen || this.staffList[otherS].isUnused) continue;
                             if (this.staffList[otherS].canSched && this.grid[otherS][d].symbol === SYMBOLS.WORK) {
                                 remSchedWorkNow++;
-                                if (chosenIsTeamA && isTeamAStaff(this.staffList[otherS], this.isSouth)) remSchedAWorkNow++;
                             }
                         }
                         const totalSched = this.staffList.filter(s => !s.isUnused && s.canSched).length;
                         if (totalSched >= 2 && remSchedWorkNow < 2) continue;
-                        if (chosenIsTeamA && remSchedAWorkNow < 1) continue;
                     }
 
                     // ★ リアルタイム1年目制約チェック（既に当日任命されたスタッフを反映した最新状態で厳格検査）
@@ -3757,21 +3725,15 @@ class ShiftScheduler {
                         // sLow の日 d が ○（未固定勤務）であること
                         if (this.grid[sLow][d].isFixed || this.grid[sLow][d].symbol !== SYMBOLS.WORK) continue;
 
-                        // スケ可保護：sLow を特殊勤務に変更しても、日 d のスケ可かつ○が2名以上（かつAチーム1名以上）残るか
+                        // スケ可保護：sLow を特殊勤務に変更しても、日 d のスケ可かつ○が2名以上残るか
                         if (this.staffList[sLow].canSched) {
                             let remSched = 0;
-                            let remSchedA = 0;
-                            const lowIsTeamA = !this.isST && !this.isLife && isTeamAStaff(this.staffList[sLow], this.isSouth);
                             for (let oS = 0; oS < this.numStaff; oS++) {
                                 if (oS === sLow || this.staffList[oS].isUnused) continue;
                                 const oSym = (oS === sHigh) ? SYMBOLS.WORK : this.grid[oS][d].symbol;
-                                if (this.staffList[oS].canSched && oSym === SYMBOLS.WORK) {
-                                    remSched++;
-                                    if (lowIsTeamA && isTeamAStaff(this.staffList[oS], this.isSouth)) remSchedA++;
-                                }
+                                if (this.staffList[oS].canSched && oSym === SYMBOLS.WORK) remSched++;
                             }
                             if (remSched < 2) continue;
-                            if (lowIsTeamA && remSchedA < 1) continue;
                         }
 
                         // 単発勤務防止: sLowが日dに特殊勤務を入れると1勤にならないか
@@ -4002,68 +3964,17 @@ class ShiftScheduler {
     }
 
     /**
-     * スケ可スタッフ（canSched）が毎日日勤（○）で2名以上（かつAチームから1名以上）出勤しているかを全日で点検し、
+     * スケ可スタッフ（canSched）が毎日日勤（○）で2名以上出勤しているかを全日で点検し、
      * 不足日があればスケ可スタッフの他日の非固定公休をスワップして自動充足する
      */
     ensureSchedCoverage() {
         if (this.isST || this.isLife) return;
         const schedIndices = [];
-        const schedAIndices = [];
         for (let s = 0; s < this.numStaff; s++) {
             if (!this.staffList[s].isUnused && this.staffList[s].canSched) {
                 schedIndices.push(s);
-                if (isTeamAStaff(this.staffList[s], this.isSouth)) {
-                    schedAIndices.push(s);
-                }
             }
         }
-
-        // ★ 1. Aチームのスケ可スタッフが毎日1名以上「○」であることを最優先で自動充足（ver.37.3）
-        if (schedAIndices.length >= 1) {
-            for (let d = 0; d < this.numDays; d++) {
-                let curACount = 0;
-                for (const s of schedAIndices) {
-                    const sym = this.grid[s][d].symbol;
-                    if (sym === SYMBOLS.WORK || sym === '○') curACount++;
-                }
-                if (curACount < 1) {
-                    for (const s of schedAIndices) {
-                        if (curACount >= 1) break;
-                        if (this.grid[s][d].isFixed || this.grid[s][d].isAfterPreSpecial || this.grid[s][d].symbol !== SYMBOLS.OFF) continue;
-
-                        for (let otherD = 0; otherD < this.numDays; otherD++) {
-                            if (otherD === d || this.grid[s][otherD].isFixed || this.grid[s][otherD].symbol !== SYMBOLS.WORK) continue;
-
-                            let otherSchedACount = 0;
-                            for (const os of schedAIndices) {
-                                const osSym = this.grid[os][otherD].symbol;
-                                if (osSym === SYMBOLS.WORK || osSym === '○') otherSchedACount++;
-                            }
-                            if (otherSchedACount <= 1) continue;
-
-                            let otherSchedTotal = 0;
-                            for (const os of schedIndices) {
-                                const osSym = this.grid[os][otherD].symbol;
-                                if (osSym === SYMBOLS.WORK || osSym === '○') otherSchedTotal++;
-                            }
-                            if (schedIndices.length >= 2 && otherSchedTotal <= 2) continue;
-
-                            this.setSymbol(s, d, SYMBOLS.WORK, false);
-                            this.setSymbol(s, otherD, SYMBOLS.OFF, false);
-
-                            if (this.isStaffHardValid(s)) {
-                                curACount++;
-                                break;
-                            } else {
-                                this.setSymbol(s, d, SYMBOLS.OFF, false);
-                                this.setSymbol(s, otherD, SYMBOLS.WORK, false);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         if (schedIndices.length < 2) return;
 
         for (let d = 0; d < this.numDays; d++) {
@@ -4086,16 +3997,6 @@ class ShiftScheduler {
                             if (osSym === SYMBOLS.WORK || osSym === '○') otherSchedCount++;
                         }
                         if (otherSchedCount <= 2) continue;
-
-                        // Aチームスケ可の最後の1名「○」を奪わない保護
-                        if (schedAIndices.length >= 1 && isTeamAStaff(this.staffList[s], this.isSouth)) {
-                            let otherACount = 0;
-                            for (const os of schedAIndices) {
-                                const osSym = this.grid[os][otherD].symbol;
-                                if (osSym === SYMBOLS.WORK || osSym === '○') otherACount++;
-                            }
-                            if (otherACount <= 1) continue;
-                        }
 
                         this.setSymbol(s, d, SYMBOLS.WORK, false);
                         this.setSymbol(s, otherD, SYMBOLS.OFF, false);
@@ -5121,21 +5022,17 @@ class ShiftScheduler {
                 const nextSym = (d + 1 < this.numDays) ? this.getSymbol(s, d + 1) : '';
                 if (isHolidaySymbol(prevSym) && (d + 1 < this.numDays && isHolidaySymbol(nextSym))) continue;
 
-                // スケ可保護：このスタッフを8時に変更しても、当日のスケ可かつ日勤帯（○）が2名以上（かつAチームスケ可が1名以上）残るか
+                // スケ可保護：このスタッフを8時に変更しても、当日のスケ可かつ日勤帯（○）が2名以上残るか
                 if (this.staffList[s].canSched) {
                     let remainingSchedWork = 0;
-                    let remainingSchedAWork = 0;
-                    const sIsTeamA = !this.isST && !this.isLife && isTeamAStaff(this.staffList[s], this.isSouth);
                     for (let otherS = 0; otherS < this.numStaff; otherS++) {
                         if (otherS === s || this.staffList[otherS].isUnused) continue;
                         if (this.staffList[otherS].canSched && this.grid[otherS][d].symbol === SYMBOLS.WORK) {
                             remainingSchedWork++;
-                            if (sIsTeamA && isTeamAStaff(this.staffList[otherS], this.isSouth)) remainingSchedAWork++;
                         }
                     }
                     const totalFloorSched = this.staffList.filter(st => !st.isUnused && st.canSched).length;
                     if (totalFloorSched >= 2 && remainingSchedWork < 2) continue;
-                    if (sIsTeamA && remainingSchedAWork < 1) continue;
                 }
 
                 const team = getStaffTeam(s);
@@ -5176,18 +5073,15 @@ class ShiftScheduler {
                     if (this.staffList[s].isUnused || this.staffList[s].isSectionChief || !this.staffList[s].can8) continue;
                     if (this.grid[s][d].isFixed || this.grid[s][d].symbol !== SYMBOLS.WORK) continue;
                     if (this.staffList[s].canSched) {
-                        let remS = 0, remA = 0;
-                        const sIsA = !this.isST && !this.isLife && isTeamAStaff(this.staffList[s], this.isSouth);
+                        let remS = 0;
                         for (let otherS = 0; otherS < this.numStaff; otherS++) {
                             if (otherS === s || this.staffList[otherS].isUnused) continue;
                             if (this.staffList[otherS].canSched && this.grid[otherS][d].symbol === SYMBOLS.WORK) {
                                 remS++;
-                                if (sIsA && isTeamAStaff(this.staffList[otherS], this.isSouth)) remA++;
                             }
                         }
                         const totalFloorSched = this.staffList.filter(st => !st.isUnused && st.canSched).length;
                         if (totalFloorSched >= 2 && remS < 2) continue;
-                        if (sIsA && remA < 1) continue;
                     }
                     const team = getStaffTeam(s);
                     candidates.push({ staffIndex: s, score: counts[s] * 100000 - (d - lastAssignedDay[s]), team });
@@ -6095,21 +5989,15 @@ class ShiftScheduler {
                         if (!this.staffList[s].can8) continue;
                         if (this.isSouth && this.getSubFloor(s) !== '南3' && this.getSubFloor(s) !== '南2') continue;
                         if (this.grid[s][d].symbol === SYMBOLS.WORK && !this.grid[s][d].isFixed) {
-                            // ★ スケ可保護: このスタッフを8時に変更しても、当日のスケ可かつ日勤○が2名以上（かつAチーム1名以上）残るか
+                            // ★ スケ可保護: このスタッフを8時に変更しても、当日のスケ可かつ日勤○が2名以上残るか
                             if (this.staffList[s].canSched) {
                                 let remSchedWork = 0;
-                                let remSchedAWork = 0;
-                                const sIsTeamA = !this.isST && !this.isLife && isTeamAStaff(this.staffList[s], this.isSouth);
                                 for (let os = 0; os < this.numStaff; os++) {
                                     if (os === s || this.staffList[os].isUnused) continue;
-                                    if (this.staffList[os].canSched && this.grid[os][d].symbol === SYMBOLS.WORK) {
-                                        remSchedWork++;
-                                        if (sIsTeamA && isTeamAStaff(this.staffList[os], this.isSouth)) remSchedAWork++;
-                                    }
+                                    if (this.staffList[os].canSched && this.grid[os][d].symbol === SYMBOLS.WORK) remSchedWork++;
                                 }
                                 const totalSchedStaff = this.staffList.filter(st => !st.isUnused && st.canSched).length;
                                 if (totalSchedStaff >= 2 && remSchedWork < 2) continue;
-                                if (sIsTeamA && remSchedAWork < 1) continue;
                             }
 
                             let sH8 = 0;
@@ -6861,17 +6749,13 @@ class ShiftScheduler {
 
         for (let d = 0; d < this.numDays; d++) {
             let schedWork = 0;
-            let schedWorkA = 0;
             let ftWork = 0;
             let totalH8Cand = 0;
             let pureH8Cand = 0;
             for (let s = 0; s < this.numStaff; s++) {
                 if (this.staffList[s].isUnused) continue;
                 const sym = this.grid[s][d].symbol;
-                if (this.staffList[s].canSched && sym === SYMBOLS.WORK) {
-                    schedWork++;
-                    if (!this.isST && !this.isLife && isTeamAStaff(this.staffList[s], this.isSouth)) schedWorkA++;
-                }
+                if (this.staffList[s].canSched && sym === SYMBOLS.WORK) schedWork++;
                 if (this.staffList[s].isFullTime && isWorkSymbol(sym) && sym !== SYMBOLS.TRIP) ftWork++;
                 if ((this.staffList[s].can8 && !this.staffList[s].isSectionChief && isWorkSymbol(sym)) || sym === SYMBOLS.H8) {
                     totalH8Cand++;
@@ -6880,10 +6764,6 @@ class ShiftScheduler {
             }
             const totalSched = this.staffList.filter(s => !s.isUnused && s.canSched).length;
             if (totalSched >= 2 && schedWork < 2) return false;
-            if (!this.isST && !this.isLife) {
-                const totalSchedA = this.staffList.filter(s => !s.isUnused && s.canSched && isTeamAStaff(s, this.isSouth)).length;
-                if (totalSchedA >= 1 && schedWorkA < 1) return false;
-            }
 
             // ★ 専従スタッフ（isFullTime）毎日3名以上出勤保護
             const totalFT = this.staffList.filter(s => !s.isUnused && s.isFullTime).length;
@@ -7091,11 +6971,10 @@ class ShiftScheduler {
             });
         }
 
-        // 6. 属性充足チェック（スケ可○ >= 2 かつAチームスケ可○ >= 1, 役職 >= 2 出張除く, 専従 >= 3 出張除く）
+        // 6. 属性充足チェック（スケ可○ >= 2, 役職 >= 2 出張除く, 専従 >= 3 出張除く）
         for (let d = 0; d < this.numDays; d++) {
             const dateLabel = this.formatDateLabel(d);
             let schedWorkCount = 0;
-            let schedTeamAWorkCount = 0;
             let roleWorkCount = 0;
             let fullTimeWorkCount = 0;
 
@@ -7107,9 +6986,6 @@ class ShiftScheduler {
                 // スケ可: 「○」で出勤している人のみカウント
                 if (staff.canSched && sym === SYMBOLS.WORK) {
                     schedWorkCount++;
-                    if (!this.isST && !this.isLife && isTeamAStaff(staff, this.isSouth)) {
-                        schedTeamAWorkCount++;
-                    }
                 }
                 // 役職: 施設内出勤（出張「出」除く勤務）
                 if ((staff.isSectionChief || staff.isChief) && isWorkSymbol(sym) && sym !== SYMBOLS.TRIP) {
@@ -7124,13 +7000,6 @@ class ShiftScheduler {
             const totalSched = this.staffList.filter(s => !s.isUnused && s.canSched).length;
             if (!this.isLife && totalSched >= 2 && schedWorkCount < 2) {
                 errors.push(`【${dateLabel}】「スケ可」スタッフの日勤（○）が${schedWorkCount}名しかいません（要件: 2名以上）。`);
-            }
-            if (!this.isST && !this.isLife) {
-                const totalSchedA = this.staffList.filter(s => !s.isUnused && s.canSched && isTeamAStaff(s, this.isSouth)).length;
-                if (totalSchedA >= 1 && schedTeamAWorkCount < 1) {
-                    const teamLabel = this.isSouth ? '南2チーム' : 'Aチーム';
-                    errors.push(`【${dateLabel}】${teamLabel}の「スケ可」スタッフの日勤（○）が0名です（要件: ${teamLabel}から1名以上）。`);
-                }
             }
             // 係長不在時における主任出勤 ➔ 副主任（AとB両方）出勤チェック
             const scStaff = this.staffList.filter(s => !s.isUnused && s.isSectionChief);
@@ -7752,8 +7621,9 @@ function validateScheduleGrid(grid, staffList, options = {}) {
         const isRefPass = (refDays > 0 && (offDays + refDays >= 9.0 || (Math.abs(offDays + refDays - (standardHolidays + 1.0)) < 0.01)));
 
         if (Math.abs(standardHolidays - 8.5) < 0.01) {
-            if (offDays !== 8.0 && offDays !== 9.0 && !isRefPass) {
-                const reason = `公休日数が${offDays}日です（8.5日調整要件: 8日または9日）`;
+            // ★ ユーザー指示 (ver.37.4): 最終ターム（8.5日設定）は全員に半休が付与されるため、公休日数はピッタリ8.5日必須
+            if (Math.abs(offDays - 8.5) >= 0.01) {
+                const reason = `公休日数が${offDays}日です（最終ターム8.5日設定要件: ピッタリ8.5日）`;
                 errors.push(`【スタッフ No.${staff.id} ${staff.name}】${reason}。`);
                 conflictCells.push({
                     staffIndex: s,
@@ -7772,6 +7642,25 @@ function validateScheduleGrid(grid, staffList, options = {}) {
                 });
             }
         }
+
+        // G. STテーブル専用: 各STスタッフの早番回数チェック（ver.37.4追加：最終チェック時は3回、修正作業エリアは4回以上の超過を検知）
+        if (isST && !staff.isSectionChief && !staff.noEarly) {
+            const earlyDays = [];
+            for (let d = 0; d < numDays; d++) {
+                if (getSym(s, d) === SYMBOLS.EARLY) earlyDays.push(d);
+            }
+            if (isFinal && earlyDays.length !== 3) {
+                const reason = `ST早番回数が${earlyDays.length}回です（要件: 3回）`;
+                errors.push(`【スタッフ No.${staff.id} ${staff.name}】${reason}。`);
+                conflictCells.push({ staffIndex: s, statType: 'early', reason });
+                earlyDays.forEach(d => addConflict(s, d, reason));
+            } else if (!isFinal && earlyDays.length > 3) {
+                const reason = `ST早番回数が${earlyDays.length}回で上限超過です（上限: 3回）`;
+                errors.push(`【スタッフ No.${staff.id} ${staff.name}】${reason}。`);
+                conflictCells.push({ staffIndex: s, statType: 'early', reason });
+                earlyDays.forEach(d => addConflict(s, d, reason));
+            }
+        }
     }
 
     // 2. 日別の属性充足・特殊勤務枠数チェック
@@ -7779,7 +7668,6 @@ function validateScheduleGrid(grid, staffList, options = {}) {
         const dayNum = d + 1;
         const dateLabel = formatDateLabel(d);
         let schedWorkCount = 0;
-        let schedTeamAWorkCount = 0;
         let roleWorkCount = 0;
         let fullTimeWorkCount = 0;
         let earlyCount = 0, lateCount = 0, eveCount = 0, h8Count = 0;
@@ -7789,10 +7677,7 @@ function validateScheduleGrid(grid, staffList, options = {}) {
             if (staff.isUnused) continue;
             const sym = getSym(s, d);
 
-            if (staff.canSched && sym === SYMBOLS.WORK) {
-                schedWorkCount++;
-                if (!isST && !isLife && isTeamAStaff(staff, isSouth)) schedTeamAWorkCount++;
-            }
+            if (staff.canSched && sym === SYMBOLS.WORK) schedWorkCount++;
             if ((staff.isSectionChief || staff.isChief) && isWorkSymbol(sym) && sym !== SYMBOLS.TRIP) roleWorkCount++;
             if (staff.isFullTime && isWorkSymbol(sym) && sym !== SYMBOLS.TRIP) fullTimeWorkCount++;
 
@@ -7803,27 +7688,13 @@ function validateScheduleGrid(grid, staffList, options = {}) {
             if (sym === SYMBOLS.H8) h8Count++;
         }
 
-        // スケ可: 日勤（○）が2名以上（生活期は不要）
+        // スケ可: 日勤（○）が2名以上（生活期は不要、STは各階1名以上を後段ST専用ブロックで検証）
         const totalSched = staffList.filter(s => !s.isUnused && s.canSched).length;
-        if (!isLife && totalSched >= 2 && schedWorkCount < 2) {
+        if (!isLife && !isST && totalSched >= 2 && schedWorkCount < 2) {
             errors.push(`【${dateLabel}】「スケ可」スタッフの日勤（○）が${schedWorkCount}名しかいません（要件: 2名以上）。`);
             for (let s = 0; s < numStaff; s++) {
                 if (!staffList[s].isUnused && staffList[s].canSched && getSym(s, d) !== SYMBOLS.WORK) {
                     addConflict(s, d, `${dateLabel}: スケ可の日勤(○)が不足しています（現在:「${getSym(s, d) || '未設定'}」）`);
-                }
-            }
-        }
-
-        // ★ ユーザー指示 (ver.37.3): Aチームの「スケ可」スタッフの日勤（○）が毎日1名以上（違反時は青い網掛けで警告）
-        if (!isST && !isLife) {
-            const totalSchedA = staffList.filter(s => !s.isUnused && s.canSched && isTeamAStaff(s, isSouth)).length;
-            if (totalSchedA >= 1 && schedTeamAWorkCount < 1) {
-                const teamLabel = isSouth ? '南2チーム' : 'Aチーム';
-                errors.push(`【${dateLabel}】${teamLabel}の「スケ可」スタッフの日勤（○）が0名です（要件: ${teamLabel}から1名以上）。`);
-                for (let s = 0; s < numStaff; s++) {
-                    if (!staffList[s].isUnused && staffList[s].canSched && isTeamAStaff(staffList[s], isSouth) && getSym(s, d) !== SYMBOLS.WORK) {
-                        addConflict(s, d, `${dateLabel}: ${teamLabel}のスケ可スタッフの日勤(○)が0名です（1名以上必要／現在:「${getSym(s, d) || '未設定'}」）`);
-                    }
                 }
             }
         }
@@ -7981,11 +7852,12 @@ function validateScheduleGrid(grid, staffList, options = {}) {
             }
         }
 
-        // 特殊勤務人数チェック（早番3名, 遅番1名, E2名, 8時1名）
+        // 特殊勤務人数チェック（早番3名, 遅番1名, E2名, 8時1名）＋生活期Cl2／ST固有制約チェック
         if (isLife) {
             // ★ 生活期テーブル専用チェック: 平日は訪問8時が必ず1名（土日は0名）
             const di = dates && dates[d];
-            const isWeekend = di ? (di.wIdx === 5 || di.wIdx === 6) : ((d % 7 === 5) || (d % 7 === 6));
+            const isWeekend = di ? (di.isSat || di.isSun || di.wIdx === 5 || di.wIdx === 6) : ((d % 7 === 5) || (d % 7 === 6));
+            const isSunday = di ? (di.isSun || di.wIdx === 6) : (d % 7 === 6);
             let h8Count = 0;
             staffList.forEach((st, sIdx) => {
                 if (st.isUnused) return;
@@ -8005,7 +7877,85 @@ function validateScheduleGrid(grid, staffList, options = {}) {
                     conflictCells.push({ dayIndex: d, footerStat: 'h8', reason });
                 }
             }
-        } else if (!isST) {
+
+            // ★ ユーザー指示 (ver.37.4): 生活期Cl2（通所トレーナー）の月〜土・同日休み禁止チェック＆青網掛け
+            if (!isSunday) {
+                const cl2Indices = [];
+                staffList.forEach((st, sIdx) => {
+                    if (!st.isUnused && (st.lifeSection === 'Cl2' || st.isCL2 === true || st.isCl2 === true)) {
+                        cl2Indices.push(sIdx);
+                    }
+                });
+                if (cl2Indices.length >= 2) {
+                    const allCl2Off = cl2Indices.every(sIdx => isHolidaySymbol(getSym(sIdx, d)));
+                    if (allCl2Off) {
+                        const reason = `${dateLabel}は生活期「Cl2」スタッフ全員が休みになっています（月〜土は1名以上の出勤が必要です）`;
+                        errors.push(`【${dateLabel}】${reason}。`);
+                        cl2Indices.forEach(sIdx => addConflict(sIdx, d, reason));
+                    }
+                }
+            }
+        } else if (isST) {
+            // ★ ユーザー指示 (ver.37.4): STテーブル固有制約のエラー検知＆青網掛け
+            // 1. ST全階合計「専従」毎日2名以上出勤（出張除く）
+            const totalStFT = staffList.filter(s => !s.isUnused && s.isFullTime).length;
+            if (totalStFT >= 2 && fullTimeWorkCount < 2) {
+                const reason = `${dateLabel}のST全階合計「専従」出勤が${fullTimeWorkCount}名です（要件: 2名以上、出張除く）`;
+                errors.push(`【${dateLabel}】${reason}。`);
+                staffList.forEach((st, sIdx) => {
+                    if (!st.isUnused && st.isFullTime) {
+                        const sym = getSym(sIdx, d);
+                        if (!isWorkSymbol(sym) || sym === SYMBOLS.TRIP) {
+                            addConflict(sIdx, d, reason);
+                        }
+                    }
+                });
+            }
+
+            // 2〜4. 各階（1F / 2F / 3F / 南）ごとの出勤1名以上・スケ可1名以上・同階早番重複禁止
+            const stFloors = ['1F', '2F', '3F', '南'];
+            stFloors.forEach(fl => {
+                const flIndices = [];
+                const flSchedIndices = [];
+                const flEarlyIndices = [];
+                let flWorkCount = 0;
+                let flSchedWorkCount = 0;
+
+                staffList.forEach((st, sIdx) => {
+                    if (st.isUnused) return;
+                    const stFl = st.floor || '';
+                    const match = (stFl === fl) || (fl === '南' && stFl.includes('南'));
+                    if (!match) return;
+                    flIndices.push(sIdx);
+                    const sym = getSym(sIdx, d);
+                    if (isWorkSymbol(sym)) flWorkCount++;
+                    if (st.canSched) {
+                        flSchedIndices.push(sIdx);
+                        if (isWorkSymbol(sym)) flSchedWorkCount++;
+                    }
+                    if (sym === SYMBOLS.EARLY) flEarlyIndices.push(sIdx);
+                });
+
+                // 2. 各階毎日1名以上出勤
+                if (flIndices.length >= 1 && flWorkCount < 1) {
+                    const reason = `${dateLabel}はST「${fl}」所属の出勤者が0名です（要件: 各階1名以上）`;
+                    errors.push(`【${dateLabel}】${reason}。`);
+                    flIndices.forEach(sIdx => addConflict(sIdx, d, reason));
+                }
+                // 3. 各階「スケ可」毎日1名以上出勤
+                if (flSchedIndices.length >= 1 && flSchedWorkCount < 1) {
+                    const reason = `${dateLabel}はST「${fl}」所属の「スケ可」出勤者が0名です（要件: 各階1名以上）`;
+                    errors.push(`【${dateLabel}】${reason}。`);
+                    flSchedIndices.forEach(sIdx => addConflict(sIdx, d, reason));
+                }
+                // 4. 同階ST同士の早番同日重複禁止
+                if (flEarlyIndices.length >= 2) {
+                    const reason = `${dateLabel}はST「${fl}」で早番が${flEarlyIndices.length}名重複しています（同階同日重複禁止）`;
+                    errors.push(`【${dateLabel}】${reason}。`);
+                    flEarlyIndices.forEach(sIdx => addConflict(sIdx, d, reason));
+                }
+            });
+        } else {
             if (isSouth) {
                 // 南病棟の特殊勤務人数チェック: 早=南2に1名・南3に1名、遅=南2に1名・南3に1名、E=南2に1名・南3に1名
                 const s2Staff = [], s3Staff = [];
