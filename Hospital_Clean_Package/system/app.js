@@ -61,11 +61,11 @@ function isRefreshHolidaySymbol(sym) {
     return false;
 }
 
-// ★ 有給休暇記号判定
+// ★ 有給休暇・特別休暇記号判定（「特」は有休と完全に同じ扱い）
 function isPaidHolidaySymbol(sym) {
     if (!sym || typeof sym !== 'string') return false;
     const cleanSym = sym.trim();
-    return cleanSym === '有' || cleanSym === '有休' || cleanSym === '有/休' || cleanSym === '休/有';
+    return cleanSym === '有' || cleanSym === '有休' || cleanSym === '特' || cleanSym === '特休' || cleanSym === '有/休' || cleanSym === '休/有';
 }
 
 // ★ 純粋公休記号判定
@@ -5955,7 +5955,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const thickCls = getDayBorderClass(d);
 
                     if (sym === '休') stOffCount++;
-                    else if (sym === '有') stPaidCount++;
+                    else if (sym === '有' || sym === '特') stPaidCount++;
                     else if (isRefreshHolidaySymbol(sym)) stRefCount++;
                     else if (sym === '早') { stEarlyCount++; stWorkCount += 1; }
                     else if (isWorkSymbol(sym)) { stWorkCount += 1; }
@@ -6036,7 +6036,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (sym.includes('有')) haPaidCount += 0.5;
                     } else if (sym === '休') {
                         haOffCount += 1.0;
-                    } else if (sym === '有') {
+                    } else if (sym === '有' || sym === '特') {
                         haPaidCount += 1.0;
                     } else if (sym.includes('リフ') || sym.startsWith('上') || sym.startsWith('下')) {
                         haRefCount += 1.0;
@@ -7827,7 +7827,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const nextSym = getSym(d + 1);
                     const isHoliday = (typeof isHolidaySymbol === 'function')
                         ? isHolidaySymbol(nextSym)
-                        : (nextSym === '休' || nextSym === '有' || nextSym.includes('リフ') || nextSym.startsWith('上') || nextSym.startsWith('下') || nextSym === '特休' || nextSym === '慶弔');
+                        : (nextSym === '休' || nextSym === '有' || nextSym === '特' || nextSym.includes('リフ') || nextSym.startsWith('上') || nextSym.startsWith('下') || nextSym === '特休' || nextSym === '慶弔');
                     if (!isHoliday) {
                         const curLabel = formatDate(d);
                         const nextLabel = formatDate(d + 1);
@@ -7908,7 +7908,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             const nSym = sequence[checkIdx];
                             const isHol = (typeof isHolidaySymbol === 'function')
                                 ? isHolidaySymbol(nSym)
-                                : (nSym === '休' || nSym === '有' || nSym.includes('リフ') || nSym.startsWith('上') || nSym.startsWith('下') || nSym === '特休' || nSym === '慶弔');
+                                : (nSym === '休' || nSym === '有' || nSym === '特' || nSym.includes('リフ') || nSym.startsWith('上') || nSym.startsWith('下') || nSym === '特休' || nSym === '慶弔');
                             if (nSym !== '' && !isHol) {
                                 const targetD = checkIdx - pLen;
                                 const targetLabel = (targetD >= 0 && targetD < numDays) ? formatDate(targetD) : `${targetD + 1}日目`;
@@ -8502,7 +8502,7 @@ function renderMasterIntegrationView() {
                     if (sym) {
                         if (sym === '休') {
                             sOff++;
-                        } else if (sym === '有') {
+                        } else if (sym === '有' || sym === '特') {
                             sPaid++;
                         } else if (sym.includes('リフ') || sym.startsWith('上') || sym.startsWith('下')) {
                             sRef++;
@@ -10955,7 +10955,7 @@ function renderMasterIntegrationView() {
         showToast('📄 ST用スタッフ希望勤務入力シート (.xlsx) をダウンロードしました！');
     }
     const ALLOWED_SYMBOLS = new Set([
-        '○', '休', '有', '出', '早', '遅', 'E', '8時',
+        '○', '休', '有', '特', '出', '早', '遅', 'E', '8時',
         'ハヤ', 'オソ', 'イブ',
         '○/休', '休/○', '○/有', '有/○',
         '上1', '上2', '上3', '上4', '上5',
@@ -10971,6 +10971,7 @@ function renderMasterIntegrationView() {
         // 表記揺れの自動吸収
         if (s === '公休' || s === '公' || s === '休日') return '休';
         if (s === '有休' || s === '有給' || s === '年休') return '有';
+        if (s === '特' || s === '特休' || s === '特別休暇') return '特';
         if (s === '〇' || s === '◯' || s === '◦' || s === '•' || s === '･' || s === '●' || s === '日勤' || s === '日' || s === 'O' || s === 'o' || s === '○') return '○';
         if (s === '出張') return '出';
         if (s === '早番') return '早';

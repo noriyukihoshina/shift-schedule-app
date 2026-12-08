@@ -13,6 +13,7 @@ const SYMBOLS = {
     EXCLUDE: 'ー', // ★ 勤務対象外（異動・退職等）
     OFF: '休',
     PAID: '有',
+    SPECIAL_LEAVE: '特', // ★ 特別休暇（有給休暇と同じ扱い）
     REF_SUMMER: ['上1', '上2', '上3', '上4', '上5'],
     REF_WINTER: ['下1', '下2', '下3'],
     TRIP: '出',
@@ -51,10 +52,10 @@ function isHalfDuty(sym) {
     return HALF_DUTY_SYMBOLS.includes(sym);
 }
 
-// 休日判定（休、有、夏リフ上1〜5、冬リフ下1〜3、または半日休）
+// 休日判定（休、有、特、夏リフ上1〜5、冬リフ下1〜3、または半日休）
 function isHolidaySymbol(sym) {
     if (!sym) return false;
-    if (sym === SYMBOLS.OFF || sym === SYMBOLS.PAID) return true;
+    if (sym === SYMBOLS.OFF || sym === SYMBOLS.PAID || sym === SYMBOLS.SPECIAL_LEAVE || sym === '特' || sym === '特休') return true;
     if (SYMBOLS.REF_SUMMER.includes(sym)) return true;
     if (SYMBOLS.REF_WINTER.includes(sym)) return true;
     return false;
@@ -7260,7 +7261,7 @@ class ShiftScheduler {
                     normal++; if (!isExcludedFromWork) totalWork += 1.0; staffWorkAmt = 1.0;
                 }
                 else if (sym === SYMBOLS.OFF) { off += 1.0; }
-                else if (sym === SYMBOLS.PAID) { paid += 1.0; }
+                else if (sym === SYMBOLS.PAID || sym === SYMBOLS.SPECIAL_LEAVE || sym === '特') { paid += 1.0; }
                 else if (SYMBOLS.REF_SUMMER.includes(sym) || SYMBOLS.REF_WINTER.includes(sym)) { ref += 1.0; }
                 else if (sym === SYMBOLS.HALF_WORK_OFF || sym === SYMBOLS.HALF_OFF_WORK) {
                     const headAmt = staff.isHalf ? 0.25 : 0.5;
@@ -7358,7 +7359,7 @@ class ShiftScheduler {
                 else if (sym === SYMBOLS.H8) { h8++; workDays += 1.0; }
                 else if (sym === SYMBOLS.WORK || sym === '〇' || sym === '◯' || sym === SYMBOLS.TRIP || sym === SYMBOLS.NO_ALLOW_EARLY || sym === SYMBOLS.NO_ALLOW_LATE || sym === SYMBOLS.NO_ALLOW_EVE) { workDays += 1.0; }
                 else if (sym === SYMBOLS.OFF) { offDays += 1.0; }
-                else if (sym === SYMBOLS.PAID) { paidDays += 1.0; }
+                else if (sym === SYMBOLS.PAID || sym === SYMBOLS.SPECIAL_LEAVE || sym === '特') { paidDays += 1.0; }
                 else if (SYMBOLS.REF_SUMMER.includes(sym) || SYMBOLS.REF_WINTER.includes(sym)) {
                     refDays += 1.0;
                     staffRefSyms.push(sym);
@@ -7643,19 +7644,14 @@ function validateScheduleGrid(grid, staffList, options = {}) {
             }
         }
 
-        // G. STテーブル専用: 各STスタッフの早番回数チェック（ver.37.4追加：最終チェック時は3回、修正作業エリアは4回以上の超過を検知）
+        // G. STテーブル専用: 各STスタッフの早番回数チェック（ver.37.5統一：修正作業エリア・最終チェック＆完成のどちらも3回必須）
         if (isST && !staff.isSectionChief && !staff.noEarly) {
             const earlyDays = [];
             for (let d = 0; d < numDays; d++) {
                 if (getSym(s, d) === SYMBOLS.EARLY) earlyDays.push(d);
             }
-            if (isFinal && earlyDays.length !== 3) {
+            if (earlyDays.length !== 3) {
                 const reason = `ST早番回数が${earlyDays.length}回です（要件: 3回）`;
-                errors.push(`【スタッフ No.${staff.id} ${staff.name}】${reason}。`);
-                conflictCells.push({ staffIndex: s, statType: 'early', reason });
-                earlyDays.forEach(d => addConflict(s, d, reason));
-            } else if (!isFinal && earlyDays.length > 3) {
-                const reason = `ST早番回数が${earlyDays.length}回で上限超過です（上限: 3回）`;
                 errors.push(`【スタッフ No.${staff.id} ${staff.name}】${reason}。`);
                 conflictCells.push({ staffIndex: s, statType: 'early', reason });
                 earlyDays.forEach(d => addConflict(s, d, reason));
