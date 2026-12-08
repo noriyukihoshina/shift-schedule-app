@@ -2127,6 +2127,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 days: [...s.days]
             })),
             startDate: document.getElementById('termStartDate')?.value || currentWorkingStartDate,
+            dayOffsets: [...dayOffsets],
             outputGrid: (lastSolveResult && lastSolveResult.grid) ? lastSolveResult.grid.map(row => row.map(c => ({ ...c }))) : null,
             outputStats: (lastSolveResult && lastSolveResult.stats) ? JSON.parse(JSON.stringify(lastSolveResult.stats)) : null,
             stTermJson: localStorage.getItem(`shift_schedule_st_term_${document.getElementById('termStartDate')?.value || currentWorkingStartDate || '2026-04-01'}`),
@@ -2144,25 +2145,44 @@ document.addEventListener('DOMContentLoaded', () => {
         saveCurrentTermToStorage();
     }
 
+    function syncMasterUndoRedoToServer(action, targetJson) {
+        try {
+            if (!action || !action.saveDeptId || !action.curStartDate || !targetJson) return;
+            const parsed = JSON.parse(targetJson);
+            fetch('/api/cloud_sync', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    deptId: action.saveDeptId,
+                    lastActiveDate: action.curStartDate,
+                    termDate: action.curStartDate,
+                    termData: parsed,
+                    savedTerms: [action.curStartDate]
+                })
+            }).catch(e => console.warn('マスターUndo/Redoのサーバー保存失敗:', e));
+            if (typeof saveMasterConfirmedLast7Days === 'function') {
+                saveMasterConfirmedLast7Days(action.curStartDate);
+            }
+        } catch (err) {
+            console.warn('マスターUndo/Redoサーバー同期スキップ:', err);
+        }
+    }
+
     function undo() {
         if (isMaster) {
             if (masterUndoStack.length === 0) return;
             const action = masterUndoStack.pop();
             masterRedoStack.push(action);
             try {
-                localStorage.setItem(action.targetKey, action.prevJson);
-                renderMasterIntegrationView();
-                if (action.openFloors && Array.isArray(action.openFloors)) {
-                    action.openFloors.forEach(flId => {
-                        const rows = document.querySelectorAll(`.master-detail-${flId}`);
-                        rows.forEach(r => { r.style.display = 'table-row'; });
-                        const btn = document.querySelector(`.toggle-master-floor-btn[data-floor="${flId}"]`);
-                        if (btn) {
-                            btn.innerHTML = '▲折りたたむ';
-                            btn.style.background = '#f1f5f9';
-                        }
-                    });
+                if (action.prevJson !== null && action.prevJson !== undefined) {
+                    localStorage.setItem(action.targetKey, action.prevJson);
                 }
+                if (action.openFloors && Array.isArray(action.openFloors)) {
+                    masterExpandedFloors.clear();
+                    action.openFloors.forEach(flId => masterExpandedFloors.add(flId));
+                }
+                syncMasterUndoRedoToServer(action, action.prevJson);
+                renderMasterIntegrationView();
                 updateUndoRedoUI();
                 showToast('↩ 直前の状態に戻しました');
             } catch (err) {
@@ -2187,19 +2207,15 @@ document.addEventListener('DOMContentLoaded', () => {
             const action = masterRedoStack.pop();
             masterUndoStack.push(action);
             try {
-                localStorage.setItem(action.targetKey, action.nextJson);
-                renderMasterIntegrationView();
-                if (action.openFloors && Array.isArray(action.openFloors)) {
-                    action.openFloors.forEach(flId => {
-                        const rows = document.querySelectorAll(`.master-detail-${flId}`);
-                        rows.forEach(r => { r.style.display = 'table-row'; });
-                        const btn = document.querySelector(`.toggle-master-floor-btn[data-floor="${flId}"]`);
-                        if (btn) {
-                            btn.innerHTML = '▲折りたたむ';
-                            btn.style.background = '#f1f5f9';
-                        }
-                    });
+                if (action.nextJson !== null && action.nextJson !== undefined) {
+                    localStorage.setItem(action.targetKey, action.nextJson);
                 }
+                if (action.openFloors && Array.isArray(action.openFloors)) {
+                    masterExpandedFloors.clear();
+                    action.openFloors.forEach(flId => masterExpandedFloors.add(flId));
+                }
+                syncMasterUndoRedoToServer(action, action.nextJson);
+                renderMasterIntegrationView();
                 updateUndoRedoUI();
                 showToast('↪ やり直しました');
             } catch (err) {
@@ -2227,6 +2243,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 currentWorkingStartDate = state.startDate;
                 getTermInfo();
             }
+        }
+        if (Array.isArray(state.dayOffsets)) {
+            dayOffsets = [...state.dayOffsets];
+            if (typeof updateDayOffsetDisplay === 'function') updateDayOffsetDisplay();
         }
         if (state.staffList) {
             state.staffList.forEach((s, idx) => {
@@ -2290,6 +2310,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (lastScheduler) {
                 lastScheduler.grid = lastSolveResult.grid;
+                lastScheduler.dayOffsets = [...dayOffsets];
                 if (typeof getLinkedSTDailyWork === 'function') lastScheduler.stDailyWork = getLinkedSTDailyWork();
                 if (typeof getLinkedSTDailyEarly === 'function') lastScheduler.stDailyEarly = getLinkedSTDailyEarly();
                 if (typeof getLinkedSTDailyLate === 'function') lastScheduler.stDailyLate = getLinkedSTDailyLate();
@@ -2303,9 +2324,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 renderOutputTable(lastSolveResult.grid, lastSolveResult.stats);
             }
         } else {
-            // 自動生成前の状態へ復元
+            // 自動生成前の状態へ復元（ver.37.6: 未定義 resetOutputTable() を正規 clearOutputTables() へ修正）
             lastSolveResult = null;
-            resetOutputTable();
+            clearOutputTables();
         }
         renderInputTable();
 
@@ -4015,9 +4036,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const prevJson = raw;
             fData.updatedAt = new Date().toISOString();
             const nextJson = JSON.stringify(fData);
+            const saveDeptId = isLifeCell ? 'life' : (isStCell ? 'st' : floorId);
             if (typeof pushMasterHistory === 'function') {
                 pushMasterHistory({
                     targetKey: targetKey,
+                    saveDeptId: saveDeptId,
+                    curStartDate: curStartDate,
                     prevJson: prevJson,
                     nextJson: nextJson,
                     openFloors: openFloors
@@ -4027,7 +4051,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // ★ ユーザー指示: マスターでの修正内容を該当病棟のサーバー保存ファイル（data/dept_*.json）にも即時書き戻し！
             try {
-                const saveDeptId = isLifeCell ? 'life' : (isStCell ? 'st' : floorId);
                 fetch('/api/cloud_sync', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -7002,6 +7025,8 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        pushHistory(); // ★ ver.37.6: ブレ最小化実行前の状態を履歴記録（「↩ 戻る」対応）
+
         function getDailyReal(d) {
             let r = 0;
             staffList.forEach((st, s) => {
@@ -7184,6 +7209,8 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast('⚠️ 先に「勤務表を自動生成する」を実行してください。');
             return;
         }
+
+        pushHistory(); // ★ ver.37.6: STブレ最小化実行前の状態を履歴記録（「↩ 戻る」対応）
 
         // ★ ユーザー指示: STテーブル 2段階調整（①各階平均化 ➔ ②全階平均化）
         // ① 各階（1F, 2F, 3F, 南）の出勤実数を 2.0〜2.5名（整数換算2〜3名）に厳密平準化
@@ -7458,6 +7485,8 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        pushHistory(); // ★ ver.37.6: 訪問ブレ最小化実行前の状態を履歴記録（「↩ 戻る」対応）
+
         function getVisitDailyReal(d) {
             let r = 0;
             visitStaff.forEach(s => {
@@ -7573,6 +7602,8 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast('⚠️ 通所スタッフデータが不足しています。');
             return;
         }
+
+        pushHistory(); // ★ ver.37.6: 通所ブレ最小化実行前の状態を履歴記録（「↩ 戻る」対応）
 
         function getTsushoDailyReal(d) {
             let r = 0;
