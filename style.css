@@ -1475,14 +1475,16 @@ body.theme-master tr.st-linked-row .sticky-col-2 {
 
 
 
-/* ★ ユーザー指示: 画面の最右部の備考は記載の多い者にあわせて幅を広げる柔軟な対応 */
+/* ★ ユーザー指示 (ver.37.7): 全3画面（希望入力・修正作業エリア・最終チェック＆完成）の最右部備考欄を文字数に合わせて右側へ自動拡張 */
 .remarks-cell,
 th.remarks-header,
-td.remarks-cell {
-    min-width: 90px !important;
-    max-width: 320px !important;
-    white-space: normal !important;
-    word-break: break-all !important;
+td.remarks-cell,
+th.remarks-col,
+td.remarks-col {
+    min-width: 220px !important;
+    max-width: none !important;
+    white-space: nowrap !important;
+    word-break: keep-all !important;
 }
 
 /* ★ ユーザー指示: 「出」を「出張」に変更（枠に収まるようフォント調整） */

@@ -408,8 +408,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 };
             });
             window.localStorage.setItem(STORAGE_KEY_STAFF_MASTER, JSON.stringify(masterList));
+            window.localStorage.setItem(`${STORAGE_KEY_STAFF_MASTER}_updatedAt`, new Date().toISOString());
             if (typeof scheduleCloudSync === 'function') {
-                scheduleCloudSync();
+                scheduleCloudSync(120);
             }
         } catch (e) {
             console.error('スタッフマスターの保存に失敗:', e);
@@ -423,11 +424,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 staffList[idx].name = cleanTextValue(ms.name) || staffList[idx].name;
                 staffList[idx].isUnused = ms.isUnused !== undefined ? !!ms.isUnused : staffList[idx].isUnused;
                 staffList[idx].floor = ms.floor !== undefined ? ms.floor : staffList[idx].floor;
-                staffList[idx].section = ms.section || staffList[idx].section || '';
-                // ★ トグルトリガーによるデータ保護（No.指定ではなく、トグル設定の有無を判定して空上書きを遮断）
-                staffList[idx].lifeSection = ms.lifeSection || staffList[idx].lifeSection || '';
-                staffList[idx].haSection = ms.haSection || staffList[idx].haSection || '';
-                staffList[idx].jobTitle = ms.jobTitle || staffList[idx].jobTitle || '';
+                // ★ ver.37.7: 排他トグルをOFF（空文字）にした設定が古い値で復活しないよう !== undefined 判定へ厳格化
+                staffList[idx].section = ms.section !== undefined ? ms.section : (staffList[idx].section || '');
+                staffList[idx].lifeSection = ms.lifeSection !== undefined ? ms.lifeSection : (staffList[idx].lifeSection || '');
+                staffList[idx].haSection = ms.haSection !== undefined ? ms.haSection : (staffList[idx].haSection || '');
+                staffList[idx].jobTitle = ms.jobTitle !== undefined ? ms.jobTitle : (staffList[idx].jobTitle || '');
                 staffList[idx].can8 = ms.can8 !== undefined ? !!ms.can8 : staffList[idx].can8;
                 staffList[idx].noEarly = ms.noEarly !== undefined ? !!ms.noEarly : staffList[idx].noEarly;
                 staffList[idx].noLate = ms.noLate !== undefined ? !!ms.noLate : staffList[idx].noLate;
@@ -439,11 +440,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 staffList[idx].isHalf = ms.isHalf !== undefined ? !!ms.isHalf : staffList[idx].isHalf;
                 // 管理トグルONのスタッフは自動的にisZeroCountも保護
                 staffList[idx].isZeroCount = ms.isZeroCount !== undefined ? !!ms.isZeroCount : (staffList[idx].lifeSection === '管理' ? true : staffList[idx].isZeroCount);
-                staffList[idx].isFirstYear = !!ms.isFirstYear;
+                staffList[idx].isFirstYear = ms.isFirstYear !== undefined ? !!ms.isFirstYear : !!staffList[idx].isFirstYear;
                 staffList[idx].isFullTime = ms.isFullTime !== undefined ? !!ms.isFullTime : staffList[idx].isFullTime;
-                staffList[idx].allow6Consec = !!ms.allow6Consec;
+                staffList[idx].allow6Consec = ms.allow6Consec !== undefined ? !!ms.allow6Consec : !!staffList[idx].allow6Consec;
                 staffList[idx].isLongLeave = ms.isLongLeave !== undefined ? !!ms.isLongLeave : !!staffList[idx].isLongLeave;
-                staffList[idx].prevName = cleanTextValue(ms.prevName || '');
+                staffList[idx].isSatSunOff = ms.isSatSunOff !== undefined ? !!ms.isSatSunOff : !!staffList[idx].isSatSunOff;
+                staffList[idx].isSunOff = ms.isSunOff !== undefined ? !!ms.isSunOff : !!staffList[idx].isSunOff;
+                staffList[idx].prevName = ms.prevName !== undefined ? cleanTextValue(ms.prevName || '') : (staffList[idx].prevName || '');
                 // ※ remarks（備考）はターム固有のためマスターから上書きしない
                 enforceRoleExclusivity(staffList[idx]);
             }
@@ -1103,11 +1106,24 @@ document.addEventListener('DOMContentLoaded', () => {
                 const localValidNames = Array.isArray(localMasterList) ? localMasterList.filter(s => s && s.name && !isPlaceholderStaffName(s.name)) : [];
 
                 let shouldApplyMaster = false;
+                let shouldPushLocalMaster = false;
+                const localMasterTs = new Date(window.localStorage.getItem(`${STORAGE_KEY_STAFF_MASTER}_updatedAt`) || 0).getTime();
+                const cloudMasterTs = new Date(cloud.updatedAt || 0).getTime();
+
                 if (cloudValidNames.length > 0) {
                     // サーバー側に正規の実名が存在する場合:
-                    // サーバー側の実名数がローカル以上、またはローカルに実名がほとんどない（テスト入力のみ等）場合は、サーバーデータを100%完全適用！
-                    if (cloudValidNames.length >= localValidNames.length || localValidNames.length <= 3) {
+                    // 1) サーバー側の実名数がローカルより多い、またはローカルに実名がほとんどない場合はサーバーを100%完全適用
+                    // 2) 実名数が同じ場合、手動同期でなくローカル更新日時の方が新しければローカルの最新トグル変更を保護してサーバーへ書き戻す（ver.37.7）
+                    if (cloudValidNames.length > localValidNames.length || localValidNames.length <= 3) {
                         shouldApplyMaster = true;
+                    } else if (cloudValidNames.length === localValidNames.length) {
+                        if (!showToastMsg && localMasterTs > 0 && localMasterTs > cloudMasterTs && Array.isArray(localMasterList)) {
+                            applyMasterArrayToStaffList(localMasterList);
+                            shouldApplyMaster = false;
+                            shouldPushLocalMaster = true;
+                        } else {
+                            shouldApplyMaster = true;
+                        }
                     } else {
                         // ローカル側にも多数の実名がある場合のみマージ
                         cloud.staffMaster.forEach((cs, idx) => {
@@ -1134,7 +1150,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 if (shouldApplyMaster && Array.isArray(cloud.staffMaster) && cloud.staffMaster.length > 0) {
                     window.localStorage.setItem(STORAGE_KEY_STAFF_MASTER, JSON.stringify(cloud.staffMaster));
+                    if (cloud.updatedAt) {
+                        window.localStorage.setItem(`${STORAGE_KEY_STAFF_MASTER}_updatedAt`, cloud.updatedAt);
+                    }
                     applyMasterArrayToStaffList(cloud.staffMaster);
+                } else if (shouldPushLocalMaster && typeof scheduleCloudSync === 'function') {
+                    setTimeout(() => scheduleCloudSync(50), 100);
                 }
 
                 // 2. 全保存タームデータのクラウド同期（ローカル最新編集データおよび白紙化データの絶対保護）
@@ -1425,22 +1446,29 @@ document.addEventListener('DOMContentLoaded', () => {
                         staffList[idx].name = termName || curMasterName;
                     }
                     staffList[idx].isUnused = s.isUnused !== undefined ? !!s.isUnused : (idx >= 48);
-                    staffList[idx].floor = s.floor || staffList[idx].floor || '';
-                    staffList[idx].section = s.section || '';
+                    staffList[idx].floor = s.floor !== undefined ? s.floor : (staffList[idx].floor || '');
+                    staffList[idx].section = s.section !== undefined ? s.section : (staffList[idx].section || '');
+                    staffList[idx].lifeSection = s.lifeSection !== undefined ? s.lifeSection : (staffList[idx].lifeSection || '');
+                    staffList[idx].haSection = s.haSection !== undefined ? s.haSection : (staffList[idx].haSection || '');
+                    staffList[idx].jobTitle = s.jobTitle !== undefined ? s.jobTitle : (staffList[idx].jobTitle || '');
                     staffList[idx].can8 = s.can8 !== undefined ? !!s.can8 : staffList[idx].can8;
-                    staffList[idx].noEarly = !!s.noEarly;
-                    staffList[idx].noLate = !!s.noLate;
-                    staffList[idx].noEve = !!s.noEve;
+                    staffList[idx].noEarly = s.noEarly !== undefined ? !!s.noEarly : !!staffList[idx].noEarly;
+                    staffList[idx].noLate = s.noLate !== undefined ? !!s.noLate : !!staffList[idx].noLate;
+                    staffList[idx].noEve = s.noEve !== undefined ? !!s.noEve : !!staffList[idx].noEve;
                     staffList[idx].canSched = s.canSched !== undefined ? !!s.canSched : staffList[idx].canSched;
-                    staffList[idx].isSectionChief = !!s.isSectionChief;
-                    staffList[idx].isChief = !!(s.isChief || s.chief);
-                    staffList[idx].isSubChief = !!s.isSubChief;
-                    staffList[idx].isHalf = !!s.isHalf;
+                    staffList[idx].isSectionChief = s.isSectionChief !== undefined ? !!s.isSectionChief : !!staffList[idx].isSectionChief;
+                    staffList[idx].isChief = s.isChief !== undefined ? !!(s.isChief || s.chief) : !!staffList[idx].isChief;
+                    staffList[idx].isSubChief = s.isSubChief !== undefined ? !!s.isSubChief : !!staffList[idx].isSubChief;
+                    staffList[idx].isHalf = s.isHalf !== undefined ? !!s.isHalf : !!staffList[idx].isHalf;
+                    staffList[idx].isZeroCount = s.isZeroCount !== undefined ? !!s.isZeroCount : !!staffList[idx].isZeroCount;
+                    staffList[idx].isFirstYear = s.isFirstYear !== undefined ? !!s.isFirstYear : !!staffList[idx].isFirstYear;
                     staffList[idx].isFullTime = s.isFullTime !== undefined ? !!s.isFullTime : staffList[idx].isFullTime;
                     staffList[idx].prevName = cleanTextValue(s.prevName || '');
                     staffList[idx].remarks = cleanTextValue(s.remarks || '');
-                    staffList[idx].allow6Consec = !!s.allow6Consec;
+                    staffList[idx].allow6Consec = s.allow6Consec !== undefined ? !!s.allow6Consec : !!staffList[idx].allow6Consec;
                     staffList[idx].isLongLeave = s.isLongLeave !== undefined ? !!s.isLongLeave : !!staffList[idx].isLongLeave;
+                    staffList[idx].isSatSunOff = s.isSatSunOff !== undefined ? !!s.isSatSunOff : !!staffList[idx].isSatSunOff;
+                    staffList[idx].isSunOff = s.isSunOff !== undefined ? !!s.isSunOff : !!staffList[idx].isSunOff;
                     enforceRoleExclusivity(staffList[idx]);
 
                     let pDays = Array.isArray(s.prevDays) ? s.prevDays.map(v => extractCellSymbol(v)) : [];
@@ -2272,6 +2300,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     staffList[idx].isFullTime = !!s.isFullTime;
                     staffList[idx].allow6Consec = !!s.allow6Consec;
                     staffList[idx].isLongLeave = !!s.isLongLeave;
+                    staffList[idx].isSatSunOff = !!s.isSatSunOff;
+                    staffList[idx].isSunOff = !!s.isSunOff;
                     staffList[idx].prevName = cleanTextValue(s.prevName || '');
                     staffList[idx].remarks = cleanTextValue(s.remarks || '');
                     enforceRoleExclusivity(staffList[idx]);
@@ -2537,6 +2567,38 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // ★ ユーザー指示 (ver.37.7): 備考文字数に合わせて備考列幅を右側へ自動拡張する共通計算ヘルパー
+    function calcRemarksColWidth(list) {
+        let maxPx = 220;
+        if (Array.isArray(list)) {
+            list.forEach(st => {
+                const txt = (st && st.remarks) ? String(st.remarks) : '';
+                if (!txt) return;
+                let px = 0;
+                for (let i = 0; i < txt.length; i++) {
+                    const code = txt.charCodeAt(i);
+                    px += (code <= 0x7f) ? 8 : 14;
+                }
+                const needed = px + 40;
+                if (needed > maxPx) maxPx = needed;
+            });
+        }
+        return Math.ceil(maxPx);
+    }
+
+    function syncInputRemarksColumnWidth() {
+        const w = calcRemarksColWidth(staffList);
+        document.querySelectorAll('#inputTableHead th.remarks-col, #inputTableBody td.remarks-col').forEach(el => {
+            el.style.minWidth = `${w}px`;
+            el.style.width = `${w}px`;
+            el.style.maxWidth = 'none';
+        });
+        document.querySelectorAll('#inputTableBody .staff-remarks-input').forEach(inp => {
+            inp.style.minWidth = `${w - 10}px`;
+            inp.style.width = '100%';
+        });
+    }
+
     // 入力テーブル描画
     function renderInputTable() {
         const thead = document.getElementById('inputTableHead');
@@ -2544,6 +2606,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!thead || !tbody) return;
 
         const term = getTermInfo();
+        const inputRemarksWidth = calcRemarksColWidth(staffList);
 
         const isSouth = (currentFloor === '南' || appConfig.deptId === 'south');
 
@@ -2574,7 +2637,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <th class="flag-col" rowspan="2" title="6連勤例外許可" style="background:#fee2e2; color:#991b1b;">6連勤<br>可</th>
                 <th class="flag-col" rowspan="2" title="休暇（育休・産休・傷病休暇：自動作成で全日『ー』入力、出勤人数・実数から除外）" style="background:#e2e8f0; color:#334155; font-weight:800;">休暇</th>
                 <th class="flag-col" rowspan="2" title="改姓・旧姓（前タームの氏名）" style="background:#f1f5f9; color:#475569; min-width:80px;">旧姓</th>
-                <th class="remarks-col" rowspan="2" title="委員会等のメモ（ExcelのAG列と自動連携）" style="background:#f8fafc; color:#1e293b; min-width:220px; max-width:320px;">備考（メモ）</th>
+                <th class="remarks-col" rowspan="2" title="委員会等のメモ（ExcelのAG列と自動連携）" style="background:#f8fafc; color:#1e293b; min-width:${inputRemarksWidth}px; width:${inputRemarksWidth}px; max-width:none; white-space:nowrap;">備考（メモ）</th>
             `;
         } else if (isLife) {
             // ★ 生活期テーブル専用ヘッダー（PT/OT/ST, 係長/主任/副主任, 8時可, 訪問/通所/Cl1/Cl2/管理, ハ1〜ハ4, 0, 0.5）
@@ -2602,7 +2665,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <th class="flag-col" rowspan="2" title="6連勤例外許可" style="background:#fee2e2; color:#991b1b;">6連勤<br>可</th>
                 <th class="flag-col" rowspan="2" title="休暇（育休・産休・傷病休暇：自動作成で全日『ー』入力、出勤人数・実数から除外）" style="background:#e2e8f0; color:#334155; font-weight:800;">休暇</th>
                 <th class="flag-col" rowspan="2" title="改姓・旧姓（前タームの氏名）" style="background:#f1f5f9; color:#475569; min-width:80px;">旧姓</th>
-                <th class="remarks-col" rowspan="2" title="メモ" style="background:#f8fafc; color:#1e293b; min-width:220px; max-width:320px;">備考（メモ）</th>
+                <th class="remarks-col" rowspan="2" title="メモ" style="background:#f8fafc; color:#1e293b; min-width:${inputRemarksWidth}px; width:${inputRemarksWidth}px; max-width:none; white-space:nowrap;">備考（メモ）</th>
             `;
         } else {
             // 通常PT/OTテーブルヘッダー（南病棟はPT 2/3, OT 2/3と表記）
@@ -2626,7 +2689,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <th class="flag-col" rowspan="2" title="6連勤例外許可（週6勤務＆6連勤を許容）" style="background:#fee2e2; color:#991b1b;">6連勤<br>可</th>
                 <th class="flag-col" rowspan="2" title="休暇（育休・産休・傷病休暇：自動作成で全日『ー』入力、出勤人数・実数から除外）" style="background:#e2e8f0; color:#334155; font-weight:800;">休暇</th>
                 <th class="flag-col" rowspan="2" title="改姓・旧姓（前タームの氏名）" style="background:#f1f5f9; color:#475569; min-width:80px;">旧姓</th>
-                <th class="remarks-col" rowspan="2" title="委員会等のメモ（ExcelのAG列と自動連携）" style="background:#f8fafc; color:#1e293b; min-width:220px; max-width:320px;">備考（メモ）</th>
+                <th class="remarks-col" rowspan="2" title="委員会等のメモ（ExcelのAG列と自動連携）" style="background:#f8fafc; color:#1e293b; min-width:${inputRemarksWidth}px; width:${inputRemarksWidth}px; max-width:none; white-space:nowrap;">備考（メモ）</th>
             `;
         }
         headHtml += `
@@ -2800,8 +2863,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     <td class="flag-col" style="background:#f8fafc; padding:2px;">
                         <input type="text" class="staff-prevname-input" data-s="${sIdx}" value="${escapeHtmlText(staff.prevName || '')}" placeholder="旧姓" title="改姓前の前ターム氏名を入力すると過去履歴が引き継がれます" style="width:100%; border:1px solid #cbd5e1; border-radius:3px; padding:2px 4px; font-size:0.75rem; text-align:center;">
                     </td>
-                    <td class="remarks-col" style="padding:2px 4px;">
-                        <input type="text" class="staff-remarks-input" data-s="${sIdx}" value="${escapeHtmlText(staff.remarks || '')}" placeholder="委員会・用事等のメモ" style="width:100%; border:1px solid #cbd5e1; border-radius:3px; padding:2px 6px; font-size:0.78rem; background:white;">
+                    <td class="remarks-col" style="padding:2px 4px; min-width:${inputRemarksWidth}px; width:${inputRemarksWidth}px; max-width:none;">
+                        <input type="text" class="staff-remarks-input" data-s="${sIdx}" value="${escapeHtmlText(staff.remarks || '')}" placeholder="委員会・用事等のメモ" style="width:100%; min-width:${inputRemarksWidth - 10}px; border:1px solid #cbd5e1; border-radius:3px; padding:2px 6px; font-size:0.78rem; background:white;">
                     </td>
                 `;
             } else if (isLife) {
@@ -2917,8 +2980,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     <td class="flag-col" style="background:#f8fafc; padding:2px;">
                         <input type="text" class="staff-prevname-input" data-s="${sIdx}" value="${escapeHtmlText(staff.prevName || '')}" placeholder="旧姓" style="width:100%; border:1px solid #cbd5e1; border-radius:3px; padding:2px 4px; font-size:0.75rem; text-align:center;">
                     </td>
-                    <td class="remarks-col" style="padding:2px 4px;">
-                        <input type="text" class="staff-remarks-input" data-s="${sIdx}" value="${escapeHtmlText(staff.remarks || '')}" placeholder="メモ" style="width:100%; border:1px solid #cbd5e1; border-radius:3px; padding:2px 6px; font-size:0.78rem; background:white;">
+                    <td class="remarks-col" style="padding:2px 4px; min-width:${inputRemarksWidth}px; width:${inputRemarksWidth}px; max-width:none;">
+                        <input type="text" class="staff-remarks-input" data-s="${sIdx}" value="${escapeHtmlText(staff.remarks || '')}" placeholder="メモ" style="width:100%; min-width:${inputRemarksWidth - 10}px; border:1px solid #cbd5e1; border-radius:3px; padding:2px 6px; font-size:0.78rem; background:white;">
                     </td>
                 `;
             } else {
@@ -3034,8 +3097,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     <td class="flag-col" style="background:#f8fafc; padding:2px;">
                         <input type="text" class="staff-prevname-input" data-s="${sIdx}" value="${escapeHtmlText(staff.prevName || '')}" placeholder="旧姓" title="改姓前の前ターム氏名を入力すると過去履歴が引き継がれます" style="width:100%; border:1px solid #cbd5e1; border-radius:3px; padding:2px 4px; font-size:0.75rem; text-align:center;">
                     </td>
-                    <td class="remarks-col" style="padding:2px 4px;">
-                        <input type="text" class="staff-remarks-input" data-s="${sIdx}" value="${escapeHtmlText(staff.remarks || '')}" placeholder="委員会・用事等のメモ" style="width:100%; border:1px solid #cbd5e1; border-radius:3px; padding:2px 6px; font-size:0.78rem; background:white;">
+                    <td class="remarks-col" style="padding:2px 4px; min-width:${inputRemarksWidth}px; width:${inputRemarksWidth}px; max-width:none;">
+                        <input type="text" class="staff-remarks-input" data-s="${sIdx}" value="${escapeHtmlText(staff.remarks || '')}" placeholder="委員会・用事等のメモ" style="width:100%; min-width:${inputRemarksWidth - 10}px; border:1px solid #cbd5e1; border-radius:3px; padding:2px 6px; font-size:0.78rem; background:white;">
                     </td>
                 `;
             }
@@ -3178,12 +3241,20 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         document.querySelectorAll('.staff-remarks-input').forEach(input => {
+            input.addEventListener('input', (e) => {
+                const s = parseInt(e.target.dataset.s, 10);
+                if (staffList[s]) {
+                    staffList[s].remarks = e.target.value;
+                    syncInputRemarksColumnWidth();
+                }
+            });
             input.addEventListener('change', (e) => {
                 const s = parseInt(e.target.dataset.s, 10);
                 if (staffList[s]) {
                     pushHistory();
                     staffList[s].remarks = cleanTextValue(e.target.value);
                     e.target.value = staffList[s].remarks;
+                    syncInputRemarksColumnWidth();
                     saveStaffMaster();
                     saveCurrentTermToStorage();
                     if (lastSolveResult && lastSolveResult.grid) {
@@ -5739,7 +5810,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const term = getTermInfo();
-
+        const outputRemarksWidth = calcRemarksColWidth(staffList);
 
         let headHtml = `
             <tr>
@@ -5770,7 +5841,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <th title="遅番回数" class="border-thick-bottom" style="background:#f1f5f9;">遅</th>
                 <th title="イブニング回数" class="border-thick-bottom" style="background:#f1f5f9;">E</th>
                 <th title="8時開始回数" class="border-thick-bottom" style="background:#f1f5f9;">8時</th>
-                <th title="委員会・用事等の備考メモ" class="border-thick-bottom" style="background:#f8fafc; color:#1e293b; min-width:220px; max-width:320px;">備考（メモ）</th>
+                <th title="委員会・用事等の備考メモ" class="border-thick-bottom remarks-header" style="background:#f8fafc; color:#1e293b; min-width:${outputRemarksWidth}px; width:${outputRemarksWidth}px; max-width:none; white-space:nowrap;">備考（メモ）</th>
             </tr>
         `;
         thead.innerHTML = headHtml;
@@ -5854,7 +5925,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         <td class="stat-cell" data-s="${s}" data-stat="late" style="color:#94a3b8; background:transparent; ${rowBorderB}">-</td>
                         <td class="stat-cell" data-s="${s}" data-stat="eve" style="color:#94a3b8; background:transparent; ${rowBorderB}">-</td>
                         <td class="stat-cell" data-s="${s}" data-stat="h8" style="color:#94a3b8; background:transparent; ${rowBorderB}">-</td>
-                        <td class="remarks-cell" style="min-width:220px; max-width:320px; text-align:left; font-size:0.8rem; color:#475569; padding:2px 8px; white-space:normal; word-break:break-all; background:transparent; ${rowBorderB}">${escapeHtmlText(staff.remarks || '')}</td>
+                        <td class="remarks-cell" style="min-width:${outputRemarksWidth}px; width:${outputRemarksWidth}px; max-width:none; text-align:left; font-size:0.8rem; color:#475569; padding:2px 8px; white-space:nowrap; background:transparent; ${rowBorderB}">${escapeHtmlText(staff.remarks || '')}</td>
                     </tr>`;
                 });
             });
@@ -5892,7 +5963,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         <td class="stat-cell" data-s="${s}" data-stat="late">-</td>
                         <td class="stat-cell" data-s="${s}" data-stat="eve">-</td>
                         <td class="stat-cell" data-s="${s}" data-stat="h8">-</td>
-                        <td class="remarks-cell" style="min-width:220px; max-width:320px; text-align:left; font-size:0.8rem; color:#475569; padding:2px 8px;">${escapeHtmlText(staff.remarks || '')}</td>
+                        <td class="remarks-cell" style="min-width:${outputRemarksWidth}px; width:${outputRemarksWidth}px; max-width:none; text-align:left; font-size:0.8rem; color:#475569; padding:2px 8px; white-space:nowrap;">${escapeHtmlText(staff.remarks || '')}</td>
                     </tr>`;
                 });
             }
@@ -5934,7 +6005,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <td class="stat-cell ${rowBottomCls}" data-s="${s}" data-stat="late" style="font-weight:600; color:#334155; background:transparent;">${staffStat.late}</td>
                     <td class="stat-cell ${rowBottomCls}" data-s="${s}" data-stat="eve" style="font-weight:600; color:#334155; background:transparent;">${staffStat.eve}</td>
                     <td class="stat-cell ${rowBottomCls}" data-s="${s}" data-stat="h8" style="font-weight:600; color:#334155; background:transparent;">${staffStat.h8}</td>
-                    <td class="remarks-cell ${rowBottomCls}" style="min-width:220px; max-width:320px; text-align:left; font-size:0.8rem; color:#475569; padding:2px 8px; white-space:normal; word-break:break-all; background:transparent;">${escapeHtmlText(staff.remarks || '')}</td>
+                    <td class="remarks-cell ${rowBottomCls}" style="min-width:${outputRemarksWidth}px; width:${outputRemarksWidth}px; max-width:none; text-align:left; font-size:0.8rem; color:#475569; padding:2px 8px; white-space:nowrap; background:transparent;">${escapeHtmlText(staff.remarks || '')}</td>
                 `;
                 bodyHtml += `</tr>`;
             });
@@ -8375,7 +8446,7 @@ function renderMasterIntegrationView() {
                 <th title="遅番回数" style="background:${fc.headerBg}; color:#1e293b; border-bottom:1px solid ${fc.border}; border-top: 4px solid #334155 !important; width:32px; min-width:32px; text-align:center; font-size:0.75rem;">遅</th>
                 <th title="イブニング回数" style="background:${fc.headerBg}; color:#1e293b; border-bottom:1px solid ${fc.border}; border-top: 4px solid #334155 !important; width:32px; min-width:32px; text-align:center; font-size:0.75rem;">E</th>
                 <th title="8時開始回数" style="background:${fc.headerBg}; color:#1e293b; border-bottom:1px solid ${fc.border}; border-top: 4px solid #334155 !important; width:32px; min-width:32px; text-align:center; font-size:0.75rem;">8時</th>
-                <th style="background:${fc.headerBg}; color:${fc.badgeColor}; min-width:160px; max-width:260px; font-size:0.8rem; text-align:center; border-bottom:1px solid ${fc.border}; border-top: 4px solid #334155 !important;">備考（メモ）</th>
+                <th class="remarks-header" style="background:${fc.headerBg}; color:${fc.badgeColor}; min-width:220px; max-width:none; white-space:nowrap; font-size:0.8rem; text-align:center; border-bottom:1px solid ${fc.border}; border-top: 4px solid #334155 !important;">備考（メモ）</th>
             </tr>`;
 
             // テーブルヘッダー2: 曜日ヘッダー
@@ -8607,7 +8678,7 @@ function renderMasterIntegrationView() {
                     <td class="stat-cell" style="font-weight:600; text-align:center; background:#ffffff; color:#334155; border-bottom:1px solid #e2e8f0; font-size:0.8rem;">${item.isST ? '-' : sLate}</td>
                     <td class="stat-cell" style="font-weight:600; text-align:center; background:#ffffff; color:#334155; border-bottom:1px solid #e2e8f0; font-size:0.8rem;">${item.isST ? '-' : sEve}</td>
                     <td class="stat-cell" style="font-weight:600; text-align:center; background:#ffffff; color:#334155; border-bottom:1px solid #e2e8f0; font-size:0.8rem;">${item.isST ? '-' : sH8}</td>
-                    <td class="remarks-cell" style="background:#ffffff; color:#475569; font-size:0.78rem; text-align:left; padding:2px 8px; border-bottom:1px solid #e2e8f0; white-space:normal; word-break:break-all;">${escapeHtmlText(s.remarks || '')}</td>
+                    <td class="remarks-cell" style="background:#ffffff; color:#475569; font-size:0.78rem; text-align:left; padding:2px 8px; border-bottom:1px solid #e2e8f0; white-space:nowrap; max-width:none;">${escapeHtmlText(s.remarks || '')}</td>
                 </tr>`;
 
                 allMasterStaffStats.push({
@@ -8875,7 +8946,7 @@ function renderMasterIntegrationView() {
             <th title="遅番回数" style="background:${lifeFc.headerBg}; color:#1e293b; border-bottom:1px solid ${lifeFc.border}; border-top: 4px solid #334155 !important; width:32px; min-width:32px; text-align:center; font-size:0.75rem;">遅</th>
             <th title="イブニング回数" style="background:${lifeFc.headerBg}; color:#1e293b; border-bottom:1px solid ${lifeFc.border}; border-top: 4px solid #334155 !important; width:32px; min-width:32px; text-align:center; font-size:0.75rem;">E</th>
             <th title="8時開始回数" style="background:${lifeFc.headerBg}; color:#1e293b; border-bottom:1px solid ${lifeFc.border}; border-top: 4px solid #334155 !important; width:32px; min-width:32px; text-align:center; font-size:0.75rem;">8時</th>
-            <th style="background:${lifeFc.headerBg}; color:${lifeFc.badgeColor}; min-width:160px; max-width:260px; font-size:0.8rem; text-align:center; border-bottom:1px solid ${lifeFc.border}; border-top: 4px solid #334155 !important;">備考（メモ）</th>
+            <th class="remarks-header" style="background:${lifeFc.headerBg}; color:${lifeFc.badgeColor}; min-width:220px; max-width:none; white-space:nowrap; font-size:0.8rem; text-align:center; border-bottom:1px solid ${lifeFc.border}; border-top: 4px solid #334155 !important;">備考（メモ）</th>
         </tr>`;
 
         // 生活期 テーブルヘッダー2: 曜日ヘッダー
