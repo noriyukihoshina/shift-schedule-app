@@ -11989,7 +11989,7 @@ function renderMasterIntegrationView() {
 
         const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="10">
+  <fonts count="11">
     <font><sz val="9"/><name val="Meiryo"/><color rgb="000000"/></font>
     <font><b/><sz val="9"/><name val="Meiryo"/><color rgb="000000"/></font>
     <font><b/><sz val="9"/><name val="Meiryo"/><color rgb="DC2626"/></font>
@@ -12000,8 +12000,9 @@ function renderMasterIntegrationView() {
     <font><b/><sz val="9"/><name val="Meiryo"/><color rgb="15803D"/></font>
     <font><b/><sz val="9"/><name val="Meiryo"/><color rgb="7C3AED"/></font>
     <font><sz val="9"/><name val="Meiryo"/><color rgb="64748B"/></font>
+    <font><sz val="8"/><name val="Meiryo"/><color rgb="0F172A"/></font>
   </fonts>
-  <fills count="7">
+  <fills count="8">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="F1F5F9"/></patternFill></fill>
@@ -12009,45 +12010,92 @@ function renderMasterIntegrationView() {
     <fill><patternFill patternType="solid"><fgColor rgb="FEF2F2"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="F8FAFC"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="F0FDF4"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="F3F4F6"/></patternFill></fill>
   </fills>
-  <borders count="4">
+  <borders count="9">
     <border><left/><right/><top/><bottom/></border>
     <border>
-      <left style="thin"><color rgb="CBD5E1"/></left>
-      <right style="thin"><color rgb="CBD5E1"/></right>
-      <top style="thin"><color rgb="CBD5E1"/></top>
-      <bottom style="thin"><color rgb="CBD5E1"/></bottom>
+      <left style="thin"><color rgb="64748B"/></left>
+      <right style="thin"><color rgb="64748B"/></right>
+      <top style="thin"><color rgb="64748B"/></top>
+      <bottom style="thin"><color rgb="64748B"/></bottom>
     </border>
     <border>
-      <left style="thin"><color rgb="CBD5E1"/></left>
-      <right style="medium"><color rgb="64748B"/></right>
-      <top style="thin"><color rgb="CBD5E1"/></top>
-      <bottom style="thin"><color rgb="CBD5E1"/></bottom>
+      <left style="thin"><color rgb="64748B"/></left>
+      <right style="medium"><color rgb="334155"/></right>
+      <top style="thin"><color rgb="64748B"/></top>
+      <bottom style="thin"><color rgb="64748B"/></bottom>
     </border>
     <border>
-      <left style="thin"><color rgb="CBD5E1"/></left>
-      <right style="thin"><color rgb="CBD5E1"/></right>
-      <top style="thin"><color rgb="CBD5E1"/></top>
-      <bottom style="medium"><color rgb="64748B"/></bottom>
+      <left style="thin"><color rgb="64748B"/></left>
+      <right style="thin"><color rgb="64748B"/></right>
+      <top style="thin"><color rgb="64748B"/></top>
+      <bottom style="medium"><color rgb="1E293B"/></bottom>
+    </border>
+    <border>
+      <left style="thin"><color rgb="64748B"/></left>
+      <right style="medium"><color rgb="334155"/></right>
+      <top style="thin"><color rgb="64748B"/></top>
+      <bottom style="medium"><color rgb="1E293B"/></bottom>
+    </border>
+    <border>
+      <left style="thin"><color rgb="64748B"/></left>
+      <right style="thin"><color rgb="64748B"/></right>
+      <top style="double"><color rgb="1E293B"/></top>
+      <bottom style="medium"><color rgb="1E293B"/></bottom>
+    </border>
+    <border>
+      <left style="thin"><color rgb="64748B"/></left>
+      <right style="medium"><color rgb="334155"/></right>
+      <top style="double"><color rgb="1E293B"/></top>
+      <bottom style="medium"><color rgb="1E293B"/></bottom>
+    </border>
+    <border>
+      <left style="thin"><color rgb="64748B"/></left>
+      <right style="thin"><color rgb="64748B"/></right>
+      <top style="medium"><color rgb="1E293B"/></top>
+      <bottom style="thin"><color rgb="64748B"/></bottom>
+    </border>
+    <border>
+      <left style="thin"><color rgb="64748B"/></left>
+      <right style="medium"><color rgb="334155"/></right>
+      <top style="medium"><color rgb="1E293B"/></top>
+      <bottom style="thin"><color rgb="64748B"/></bottom>
     </border>
   </borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="15">
+  <cellXfs count="31">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment horizontal="left" vertical="center"/></xf>
-    <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
-    <xf numFmtId="0" fontId="5" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
-    <xf numFmtId="0" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="7" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="5" fillId="3" borderId="4" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="4" borderId="3" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1"><alignment horizontal="left" vertical="center"/></xf>
     <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="1" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
-    <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="5" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="4" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="5" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="6" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="9" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="10" fillId="2" borderId="7" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="10" fillId="2" borderId="8" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="8" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="3" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="4" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="4" borderId="4" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="7" borderId="2" xfId="0" applyFill="1" applyBorder="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="7" borderId="1" xfId="0" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="7" borderId="2" xfId="0" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="7" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="7" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="6" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
   </cellXfs>
 </styleSheet>`;
 
@@ -12078,9 +12126,9 @@ function renderMasterIntegrationView() {
   <cols>
     <col min="1" max="1" width="16" customWidth="1"/>`;
 
-        // 日付列: 幅4.2
+        // 日付列: 幅6.5（12/12 のような4桁日付が切れずにゆったり収まる幅）
         for (let d = 0; d < numDays; d++) {
-            sheet1 += `\n    <col min="${2 + d}" max="${2 + d}" width="4.2" customWidth="1"/>`;
+            sheet1 += `\n    <col min="${2 + d}" max="${2 + d}" width="6.5" customWidth="1"/>`;
         }
         // 集計列: 幅5.5
         for (let c = 2 + numDays; c <= 9 + numDays; c++) {
@@ -12095,14 +12143,20 @@ function renderMasterIntegrationView() {
         let curRow = 1;
         const nextRow = () => curRow++;
 
+        const isRightThickDay = (d) => {
+            const di = term.dates[d];
+            return (d === numDays - 1) || (di && di.wIdx === 5); // 土曜日の右（週区切り）および最終日の右
+        };
+
         const appendDateHeaderRows = (sectionLabel) => {
             const rDate = nextRow();
-            sheet1 += `\n    <row r="${rDate}" ht="22" customHeight="1">
-      <c r="A${rDate}" s="2" t="inlineStr"><is><t>氏名</t></is></c>`;
+            sheet1 += `\n    <row r="${rDate}" ht="21" customHeight="1">
+      <c r="A${rDate}" s="17" t="inlineStr"><is><t>氏名</t></is></c>`;
             for (let d = 0; d < numDays; d++) {
                 const di = term.dates[d];
                 const col = toColLetter(2 + d);
-                sheet1 += `\n      <c r="${col}${rDate}" s="2" t="inlineStr"><is><t>${di.label || di.day}</t></is></c>`;
+                const sDate = isRightThickDay(d) ? 16 : 15; // ★ 8pt 非太字・上太線（週区切りは右太線）
+                sheet1 += `\n      <c r="${col}${rDate}" s="${sDate}" t="inlineStr"><is><t>${di.label || di.day}</t></is></c>`;
             }
             sheet1 += `\n      <c r="${colWork}${rDate}" s="2" t="inlineStr"><is><t>出勤</t></is></c>
       <c r="${colOff}${rDate}" s="2" t="inlineStr"><is><t>公休</t></is></c>
@@ -12117,31 +12171,39 @@ function renderMasterIntegrationView() {
 
             const rWd = nextRow();
             sheet1 += `\n    <row r="${rWd}" ht="19" customHeight="1">
-      <c r="A${rWd}" s="2" t="inlineStr"><is><t>${escapeXmlText(sectionLabel || '')}</t></is></c>`;
+      <c r="A${rWd}" s="19" t="inlineStr"><is><t>${escapeXmlText(sectionLabel || '')}</t></is></c>`;
             for (let d = 0; d < numDays; d++) {
                 const di = term.dates[d];
                 const col = toColLetter(2 + d);
-                let sIdx = 2;
-                if (di.wIdx === 5) sIdx = 3;
-                else if (di.wIdx === 6 || di.isHoliday) sIdx = 4;
+                const rThick = isRightThickDay(d);
+                let sIdx = rThick ? 19 : 18;
+                if (di.wIdx === 5) sIdx = 3; // 土曜（下太線＋右太線）
+                else if (di.wIdx === 6 || di.isHoliday) sIdx = rThick ? 20 : 4;
                 sheet1 += `\n      <c r="${col}${rWd}" s="${sIdx}" t="inlineStr"><is><t>${di.weekday || di.w}</t></is></c>`;
             }
-            sheet1 += `\n      <c r="${colWork}${rWd}" s="2"/><c r="${colOff}${rWd}" s="2"/><c r="${colPaid}${rWd}" s="2"/><c r="${colRef}${rWd}" s="2"/><c r="${colEarly}${rWd}" s="2"/><c r="${colLate}${rWd}" s="2"/><c r="${colEve}${rWd}" s="2"/><c r="${colH8}${rWd}" s="2"/><c r="${colRemarks}${rWd}" s="2"/>
+            sheet1 += `\n      <c r="${colWork}${rWd}" s="18"/><c r="${colOff}${rWd}" s="18"/><c r="${colPaid}${rWd}" s="18"/><c r="${colRef}${rWd}" s="18"/><c r="${colEarly}${rWd}" s="18"/><c r="${colLate}${rWd}" s="18"/><c r="${colEve}${rWd}" s="18"/><c r="${colH8}${rWd}" s="18"/><c r="${colRemarks}${rWd}" s="18"/>
     </row>`;
         };
 
-        const appendStaffRow = (staffObj, rowCells) => {
+        const appendStaffRow = (staffObj, rowCells, rowIdxInTable = 0) => {
             const r = nextRow();
             const rng = `${firstDayCol}${r}:${lastDayCol}${r}`;
-            sheet1 += `\n    <row r="${r}" ht="22" customHeight="1">
-      <c r="A${r}" s="5" t="inlineStr"><is><t>${escapeXmlText(staffObj.name || '')}</t></is></c>`;
+            const isZebra = (rowIdxInTable % 2 === 1);
+            sheet1 += `\n    <row r="${r}" ht="21" customHeight="1">
+      <c r="A${r}" s="${isZebra ? 23 : 5}" t="inlineStr"><is><t>${escapeXmlText(staffObj.name || '')}</t></is></c>`;
             for (let d = 0; d < numDays; d++) {
                 const col = toColLetter(2 + d);
                 const cell = (rowCells && rowCells[d]) ? rowCells[d] : { symbol: '', isFixed: false };
                 const rawSym = (typeof cell === 'object') ? (cell.symbol || '') : String(cell || '');
                 const sym = rawSym.replace(/[◦•･◯○●]/g, '〇');
                 const isFix = (typeof cell === 'object') ? !!cell.isFixed : false;
-                const sIdx = isFix ? 7 : 6;
+                const rThick = isRightThickDay(d);
+                let sIdx;
+                if (isZebra) {
+                    sIdx = isFix ? (rThick ? 27 : 26) : (rThick ? 25 : 24);
+                } else {
+                    sIdx = isFix ? (rThick ? 22 : 7) : (rThick ? 21 : 6);
+                }
                 sheet1 += `\n      <c r="${col}${r}" s="${sIdx}" t="inlineStr"><is><t>${escapeXmlText(sym)}</t></is></c>`;
             }
             const fWork = makeWorkCountFormulaXml(rng);
@@ -12166,18 +12228,21 @@ function renderMasterIntegrationView() {
             return r;
         };
 
-        const appendNumericSummaryRow = (label, dailyVals, styleId = 9) => {
+        const appendNumericSummaryRow = (label, dailyVals, styleId = 9, isSubtotal = true) => {
             const r = nextRow();
-            sheet1 += `\n    <row r="${r}" ht="22" customHeight="1">
-      <c r="A${r}" s="${styleId}" t="inlineStr"><is><t>${escapeXmlText(label)}</t></is></c>`;
+            const baseS = (styleId === 9 && !isSubtotal) ? 29 : styleId;
+            const thickS = (styleId === 9) ? (isSubtotal ? 28 : 30) : styleId;
+            sheet1 += `\n    <row r="${r}" ht="21" customHeight="1">
+      <c r="A${r}" s="${thickS}" t="inlineStr"><is><t>${escapeXmlText(label)}</t></is></c>`;
             for (let d = 0; d < numDays; d++) {
                 const col = toColLetter(2 + d);
                 const val = Number((dailyVals[d] || 0).toFixed(2));
-                sheet1 += `\n      <c r="${col}${r}" s="${styleId}"><v>${val}</v></c>`;
+                const cellS = isRightThickDay(d) ? thickS : baseS;
+                sheet1 += `\n      <c r="${col}${r}" s="${cellS}"><v>${val}</v></c>`;
             }
-            sheet1 += `\n      <c r="${colWork}${r}" s="${styleId}"><f>SUM(${firstDayCol}${r}:${lastDayCol}${r})</f><v>0</v></c>`;
+            sheet1 += `\n      <c r="${colWork}${r}" s="${baseS}"><f>SUM(${firstDayCol}${r}:${lastDayCol}${r})</f><v>0</v></c>`;
             for (let c = 3 + numDays; c <= 10 + numDays; c++) {
-                sheet1 += `\n      <c r="${toColLetter(c)}${r}" s="${styleId}" t="inlineStr"><is><t>-</t></is></c>`;
+                sheet1 += `\n      <c r="${toColLetter(c)}${r}" s="${baseS}" t="inlineStr"><is><t>-</t></is></c>`;
             }
             sheet1 += `\n    </row>`;
             return r;
@@ -12229,9 +12294,9 @@ function renderMasterIntegrationView() {
             ];
             const allStItems = validStaffIndices.map(s => ({ staff: staffList[s], row: grid[s] || [] }));
             appendDateHeaderRows('全階合計');
-            appendNumericSummaryRow('全階 出勤合計', calcGroupDailyCount(allStItems, (st, sym) => isWorkSymbol(sym)), 9);
-            appendNumericSummaryRow('全階 実数合計', calcGroupDailyReal(allStItems), 9);
-            appendNumericSummaryRow('全階 早', calcGroupDailyCount(allStItems, (st, sym) => sym === '早'), 10);
+            appendNumericSummaryRow('全階 出勤合計', calcGroupDailyCount(allStItems, (st, sym) => isWorkSymbol(sym)), 9, false);
+            appendNumericSummaryRow('全階 実数合計', calcGroupDailyReal(allStItems), 9, false);
+            appendNumericSummaryRow('全階 早', calcGroupDailyCount(allStItems, (st, sym) => sym === '早'), 10, false);
             nextRow(); // 空行
 
             stFloors.forEach(fl => {
@@ -12243,10 +12308,10 @@ function renderMasterIntegrationView() {
                     .map(s => ({ staff: staffList[s], row: grid[s] || [] }));
                 if (flItems.length === 0) return;
                 appendDateHeaderRows(fl.label);
-                flItems.forEach(it => appendStaffRow(it.staff, it.row));
-                appendNumericSummaryRow(`${fl.label} 出勤人数`, calcGroupDailyCount(flItems, (st, sym) => isWorkSymbol(sym)), 9);
-                appendNumericSummaryRow(`${fl.label} 実数`, calcGroupDailyReal(flItems), 9);
-                appendNumericSummaryRow(`${fl.label} 早`, calcGroupDailyCount(flItems, (st, sym) => sym === '早'), 10);
+                flItems.forEach((it, idx) => appendStaffRow(it.staff, it.row, idx));
+                appendNumericSummaryRow(`${fl.label} 出勤人数`, calcGroupDailyCount(flItems, (st, sym) => isWorkSymbol(sym)), 9, true);
+                appendNumericSummaryRow(`${fl.label} 実数`, calcGroupDailyReal(flItems), 9, false);
+                appendNumericSummaryRow(`${fl.label} 早`, calcGroupDailyCount(flItems, (st, sym) => sym === '早'), 10, false);
                 nextRow(); // 空行
             });
         } else if (isLife) {
@@ -12290,18 +12355,18 @@ function renderMasterIntegrationView() {
 
             // 上部サマリーブロック
             appendDateHeaderRows('全体集計');
-            appendNumericSummaryRow('全体総数', grandReal, 9);
-            appendNumericSummaryRow('PT総数', ptReal, 9);
-            appendNumericSummaryRow('OT総数', otReal, 9);
-            appendNumericSummaryRow('ST総数', stReal, 9);
-            if (haLinkedItems.length > 0) appendNumericSummaryRow('ﾊｰﾌﾏﾝ実数', haReal, 9);
-            appendNumericSummaryRow('8時', calcGroupDailyCount(poAllItems, (st, sym) => sym === '8時'), 13);
-            appendNumericSummaryRow('早', calcGroupDailyCount(allWithStHa, (st, sym) => sym === '早'), 10);
-            appendNumericSummaryRow('遅', calcGroupDailyCount(allWithStHa, (st, sym) => sym === '遅'), 11);
-            appendNumericSummaryRow('E', calcGroupDailyCount(allWithStHa, (st, sym) => sym === 'E'), 12);
-            appendNumericSummaryRow('役職者', calcGroupDailyCount(allWithStHa, (st, sym) => (st.isSectionChief || st.isChief || st.isSubChief) && isWorkSymbol(sym) && sym !== '出' && sym !== '出張'), 9);
-            appendNumericSummaryRow('スケジューラー', calcGroupDailyCount(poAllItems, (st, sym) => st.canSched && (sym === '○' || sym === '〇')), 9);
-            appendNumericSummaryRow('専従', calcGroupDailyCount(allWithStHa, (st, sym) => st.isFullTime && isWorkSymbol(sym) && sym !== '出' && sym !== '出張'), 9);
+            appendNumericSummaryRow('全体総数', grandReal, 9, false);
+            appendNumericSummaryRow('PT総数', ptReal, 9, false);
+            appendNumericSummaryRow('OT総数', otReal, 9, false);
+            appendNumericSummaryRow('ST総数', stReal, 9, false);
+            if (haLinkedItems.length > 0) appendNumericSummaryRow('ﾊｰﾌﾏﾝ実数', haReal, 9, false);
+            appendNumericSummaryRow('8時', calcGroupDailyCount(poAllItems, (st, sym) => sym === '8時'), 13, false);
+            appendNumericSummaryRow('早', calcGroupDailyCount(allWithStHa, (st, sym) => sym === '早'), 10, false);
+            appendNumericSummaryRow('遅', calcGroupDailyCount(allWithStHa, (st, sym) => sym === '遅'), 11, false);
+            appendNumericSummaryRow('E', calcGroupDailyCount(allWithStHa, (st, sym) => sym === 'E'), 12, false);
+            appendNumericSummaryRow('役職者', calcGroupDailyCount(allWithStHa, (st, sym) => (st.isSectionChief || st.isChief || st.isSubChief) && isWorkSymbol(sym) && sym !== '出' && sym !== '出張'), 9, false);
+            appendNumericSummaryRow('スケジューラー', calcGroupDailyCount(poAllItems, (st, sym) => st.canSched && (sym === '○' || sym === '〇')), 9, false);
+            appendNumericSummaryRow('専従', calcGroupDailyCount(allWithStHa, (st, sym) => st.isFullTime && isWorkSymbol(sym) && sym !== '出' && sym !== '出張'), 9, false);
             nextRow(); // 空行
 
             // 係長を1人独立表へ分離し、残りをチーム別にグルーピング
@@ -12367,8 +12432,8 @@ function renderMasterIntegrationView() {
 
             tablesToRender.forEach(tbl => {
                 appendDateHeaderRows(tbl.label);
-                tbl.items.forEach(it => appendStaffRow(it.staff, it.row));
-                appendNumericSummaryRow(`${tbl.label}合計`, calcGroupDailyReal(tbl.items, tbl.forceFactor), 9);
+                tbl.items.forEach((it, idx) => appendStaffRow(it.staff, it.row, idx));
+                appendNumericSummaryRow(`${tbl.label}合計`, calcGroupDailyReal(tbl.items, tbl.forceFactor), 9, true);
                 nextRow(); // 空行
             });
         }
