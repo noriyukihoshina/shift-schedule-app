@@ -73,11 +73,12 @@ function isPurePublicOffSymbol(sym) {
     return false;
 }
 
-// ★ 公休（休）およびリフレッシュ休暇（上/下）判定
+// ★ 公休（休・半日公休○/休・休/○）およびリフレッシュ休暇（上/下）判定（ver.38.0: 半日公休も休を含むためリセット対象）
 function isFullOffSymbol(sym) {
     if (!sym) return false;
     if (isExcludeSymbol(sym)) return true;
     if (sym === SYMBOLS.OFF) return true;
+    if (sym === SYMBOLS.HALF_WORK_OFF || sym === SYMBOLS.HALF_OFF_WORK || sym === '○/休' || sym === '休/○' || sym === '〇/休' || sym === '休/〇') return true;
     if (SYMBOLS.REF_SUMMER.includes(sym) || SYMBOLS.REF_WINTER.includes(sym)) return true;
     return false;
 }
@@ -825,7 +826,7 @@ class ShiftScheduler {
                 availableWeekendSlots += 1;
             }
         }
-        const neededUnfixedOff = Math.max(0, Math.round(this.options.standardHolidays - fixedOff));
+        const neededUnfixedOff = Math.max(0, Math.floor(this.options.standardHolidays - fixedOff + 1e-6));
         return Math.max(neededUnfixedOff - availableWeekendSlots, weekendFixedWorkCount + preSpecialNextWeekdayOffCount);
     }
 
@@ -3817,16 +3818,16 @@ class ShiftScheduler {
                     }
                 }
             } else {
-                // 安全なフォールバック: 各週の未固定セルに公休を必ず均等に割り振る（各週2日・合計8.0日厳格死守）
+                // 安全なフォールバック: 各週の未固定セルに公休を必ず均等に割り振る（8.5超過を防止）
                 let curOff = 0;
                 for (let d = 0; d < this.numDays; d++) {
                     const sym = this.grid[s][d].symbol;
                     if (this.grid[s][d].isFixed) {
                         if (sym === SYMBOLS.OFF) curOff += 1.0;
-                        else if (isHalfDuty(sym)) curOff += 0.5;
+                        else if (sym === SYMBOLS.HALF_WORK_OFF || sym === SYMBOLS.HALF_OFF_WORK) curOff += 0.5;
                     }
                 }
-                const neededMore = Math.max(0, Math.round(stdHolidays - curOff));
+                const neededMore = Math.max(0, Math.floor(stdHolidays - curOff + 1e-6));
 
                 let added = 0;
                 // 第1週〜第4週の全週において最低2日の公休を確保する
@@ -3836,10 +3837,10 @@ class ShiftScheduler {
                     wSpan.forEach(d => {
                         const sym = this.grid[s][d].symbol;
                         if (sym === SYMBOLS.OFF) wOff += 1.0;
-                        else if (isHalfDuty(sym)) wOff += 0.5;
+                        else if (sym === SYMBOLS.HALF_WORK_OFF || sym === SYMBOLS.HALF_OFF_WORK) wOff += 0.5;
                     });
                     const targetWOff = (wSpan.length >= 6) ? 2 : 1;
-                    const wNeeded = Math.max(0, targetWOff - wOff);
+                    const wNeeded = Math.max(0, Math.floor(targetWOff - wOff + 1e-6));
                     const blanks = wSpan.filter(d => !this.grid[s][d].isFixed && this.grid[s][d].symbol === '');
                     const toAdd = Math.min(blanks.length, Math.min(neededMore - added, wNeeded));
                     for (let b = 0; b < toAdd; b++) {
@@ -3857,6 +3858,40 @@ class ShiftScheduler {
                 }
                 for (let d = 0; d < this.numDays; d++) {
                     if (this.grid[s][d].symbol === '') {
+                        this.setSymbol(s, d, SYMBOLS.WORK, false);
+                    }
+                }
+            }
+
+            // ★ ユーザー指示 (ver.38.0): 事前希望に半休（○/休・休/○）があり公休が0.5日不足（例: 7.5日）となっている場合、
+            // 可能なら別の未固定日勤「○」に半休「○/休」を1つ振ってピッタリ標準公休（8.0日）に揃える。
+            // 配置困難な場合は8.5日にせず7.5日のまま留め、チェック画面で公休エラー表示する。
+            let actualOffAfter = 0;
+            for (let d = 0; d < this.numDays; d++) {
+                const sym = this.grid[s][d].symbol;
+                if (sym === SYMBOLS.OFF) actualOffAfter += 1.0;
+                else if (sym === SYMBOLS.HALF_WORK_OFF || sym === SYMBOLS.HALF_OFF_WORK) actualOffAfter += 0.5;
+            }
+            const remOff = Math.round((stdHolidays - actualOffAfter) * 10) / 10;
+            if (Math.abs(remOff - 0.5) < 0.01) {
+                // 出勤人数に余裕がある未固定「○」の日を優先して「○/休」へ昇格試行
+                const halfCandDays = [];
+                for (let d = 0; d < this.numDays; d++) {
+                    if (this.grid[s][d].isFixed || this.grid[s][d].isAfterPreSpecial) continue;
+                    if (this.grid[s][d].symbol !== SYMBOLS.WORK) continue;
+                    let dayWorkCnt = 0;
+                    for (let os = 0; os < this.numStaff; os++) {
+                        if (!this.staffList[os].isUnused && isWorkSymbol(this.grid[os][d].symbol)) dayWorkCnt++;
+                    }
+                    halfCandDays.push({ d, dayWorkCnt });
+                }
+                halfCandDays.sort((a, b) => b.dayWorkCnt - a.dayWorkCnt);
+                for (const cand of halfCandDays) {
+                    const d = cand.d;
+                    this.setSymbol(s, d, SYMBOLS.HALF_WORK_OFF, false);
+                    if (this.isStaffHardValid(s)) {
+                        break; // ピッタリ標準公休（8.0日）達成！
+                    } else {
                         this.setSymbol(s, d, SYMBOLS.WORK, false);
                     }
                 }
@@ -4462,9 +4497,9 @@ class ShiftScheduler {
             minNeededPerWeek.push(needed);
         });
 
-        // 割り当てパターンの生成 (合計が neededOff になる配分)
+        // 割り当てパターンの生成 (合計が neededOff の整数部になる配分。0.5余りは後段で半休補完または7.5留め)
         const distributionPatterns = [];
-        const neededTargetInt = Math.round(neededOff);
+        const neededTargetInt = Math.floor(neededOff + 1e-6);
 
         function genDistributions(wIdx, currentPattern, currentSum) {
             if (wIdx === totalWeeks) {
