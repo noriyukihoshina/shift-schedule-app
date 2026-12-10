@@ -3753,8 +3753,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     );
                     cells.forEach(cell => {
                         cell.classList.add('conflict-highlight');
-                        cell.setAttribute('data-conflict-reason', item.reason || '制約違反');
-                        cell.title = `⚠️ 【制約違反】${item.reason || '制約が守られていません'}`;
+                        const newReason = item.reason || '制約が守られていません';
+                        const prevReason = cell.getAttribute('data-conflict-reason') || '';
+                        const mergedReason = prevReason
+                            ? (prevReason.includes(newReason) ? prevReason : `${prevReason}\n${newReason}`)
+                            : newReason;
+                        cell.setAttribute('data-conflict-reason', mergedReason);
+                        cell.title = mergedReason.split('\n').map(r => `⚠️ 【制約違反】${r}`).join('\n');
                     });
                 }
             });
@@ -6053,7 +6058,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         ? `<td class="sticky-col-1 border-thick-right" rowspan="3" style="background:${fl.headerBg}; color:${fl.color}; font-weight:800; text-align:center; vertical-align:middle; border-bottom: 3.5px solid #1e293b !important;">${fl.label}</td>`
                         : '';
 
-                    bHtml += `<tr style="background:${fl.bg}; font-weight:bold; border-top:1.5px solid #94a3b8;">
+                    bHtml += `<tr class="section-subtotal-first" style="background:${fl.bg}; font-weight:bold;">
                         ${noStaffCol1}
                         <th class="sticky-col-2 border-thick-right" style="background:${fl.bg}; text-align:center; color:#1e293b; padding:3px 6px;">${fl.label} 出勤人数</th>
                         ${prevPad}`;
@@ -6122,12 +6127,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 return bHtml;
             };
 
-            thead.innerHTML = buildHeaderBase(true) + buildStSummaryRows(true);
+            thead.innerHTML = buildStSummaryRows(true) + buildHeaderBase(true);
             tbody.innerHTML = buildStBody(true);
             tfoot.innerHTML = '';
 
             if (checkThead && checkTbody && checkTfoot) {
-                checkThead.innerHTML = buildHeaderBase(false) + buildStSummaryRows(false);
+                checkThead.innerHTML = buildStSummaryRows(false) + buildHeaderBase(false);
                 checkTbody.innerHTML = buildStBody(false);
                 checkTfoot.innerHTML = '';
             }
@@ -6137,134 +6142,225 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // =========================================================================
-        // ★ 生活期テーブル専用描画 (前7日のみ修正作業エリアへ追加、専用フッター維持)
+        // =========================================================================
+        // ★ 生活期テーブル専用描画 (ver.38.1):
+        //   ・上部固定(thead): 全体集計（訪問出勤・訪問実数・通所出勤・通所実数・訪問8時）→ その下に日付ヘッダー
+        //   ・本体(tbody): 管理勤務→管理集計 → 訪問勤務→訪問集計(人数・実数・8時) → 通所勤務(PT→OT→ST→ハ3/4→Cl2)→通所集計 → クラーク(Cl1)勤務→クラーク集計
+        //   ・各勤務と直下集計の境目は二重線（section-subtotal-first）
         // =========================================================================
         if (isLife) {
-            const buildLifeBody = (includePrev7) => {
-                let bHtml = '';
-                validStaffIndices.forEach((s, outIdx) => {
-                    const staff = staffList[s];
-                    const staffStat = stats.staffStats[s];
-                    const isLastStaff = (outIdx === validStaffIndices.length - 1);
-                    const rowBottomCls = isLastStaff ? 'border-thick-bottom' : '';
-                    const zebraCls = (outIdx % 2 === 1) ? 'staff-zebra-even' : '';
-
-                    bHtml += `<tr class="${zebraCls}">`;
-                    bHtml += `<td class="sticky-col-1 font-mono ${rowBottomCls}">${outIdx + 1}</td>`;
-                    bHtml += `<td class="sticky-col-2 border-thick-right ${rowBottomCls}">${staff.name}</td>`;
-                    if (includePrev7) bHtml += renderPrev7Cells(staff);
-
-                    for (let d = 0; d < NUM_DAYS; d++) {
-                        const cell = grid[s][d];
-                        const displaySym = cell.symbol ? cell.symbol.replace(/[◦•･◯〇●]/g, '○') : '';
-                        const isRef = isRefreshHolidaySymbol(displaySym) || isRefreshHolidaySymbol(cell.symbol);
-                        const isCellFixed = cell.isFixed && !isRef;
-                        const cls = isCellFixed ? 'day-cell fixed-cell' : (isRef ? 'day-cell auto-ref-cell' : 'day-cell auto-cell');
-                        const thickCls = getDayBorderClass(d);
-                        let specialCls = '';
-                        if (displaySym === '早') specialCls = ' cell-special-early';
-                        else if (displaySym === '遅') specialCls = ' cell-special-late';
-                        else if (displaySym === 'E') specialCls = ' cell-special-eve';
-                        const titleText = isCellFixed ? '🔒 事前固定希望枠（赤字・太字保持）' : (isRef ? '🌴 自動配分リフ（通常編集自由）' : 'システム自動配置');
-                        bHtml += `<td class="${cls} ${thickCls} ${rowBottomCls}${specialCls}" data-sym="${displaySym}" data-s="${s}" data-d="${d}" title="${titleText}">${displaySym}</td>`;
-                    }
-                    bHtml += `
-                        <td class="stat-cell ${rowBottomCls}" data-s="${s}" data-stat="work" style="font-weight:700; color:#1e293b; background:transparent;">${staffStat.workDays}</td>
-                        <td class="stat-cell ${rowBottomCls} ${(!staff.isUnused && !staff.isLongLeave && staffStat.offDays !== 8) ? 'holiday-alert-cell' : ''}" data-s="${s}" data-stat="off" title="${staff.isLongLeave ? '休暇（育休・産休・傷病休暇）' : (staffStat.offDays !== 8 ? '公休が8日ではありません（現在:' + staffStat.offDays + '日）' : '公休8日')}" style="font-weight:700; color:#1e293b;">${staffStat.offDays}</td>
-                        <td class="stat-cell ${rowBottomCls}" data-s="${s}" data-stat="paid" style="font-weight:800; color:#1e293b; background:transparent;">${staffStat.paidDays}</td>
-                        <td class="stat-cell ${rowBottomCls}" data-s="${s}" data-stat="ref" style="font-weight:600; color:#1e293b; background:transparent;">${staffStat.refDays}</td>
-                        <td class="stat-cell ${rowBottomCls}" data-s="${s}" data-stat="early" style="font-weight:600; color:#334155; background:transparent;">${staffStat.early}</td>
-                        <td class="stat-cell ${rowBottomCls}" data-s="${s}" data-stat="late" style="font-weight:600; color:#334155; background:transparent;">${staffStat.late}</td>
-                        <td class="stat-cell ${rowBottomCls}" data-s="${s}" data-stat="eve" style="font-weight:600; color:#334155; background:transparent;">${staffStat.eve}</td>
-                        <td class="stat-cell ${rowBottomCls}" data-s="${s}" data-stat="h8" style="font-weight:600; color:#334155; background:transparent;">${staffStat.h8}</td>
-                        <td class="remarks-cell ${rowBottomCls}" style="min-width:${outputRemarksWidth}px; width:${outputRemarksWidth}px; max-width:none; text-align:left; font-size:0.8rem; color:#475569; padding:2px 8px; white-space:nowrap; background:transparent;">${escapeHtmlText(staff.remarks || '')}</td>
-                    </tr>`;
-                });
-                return bHtml;
+            const lifeDates = term.dates || [];
+            const calcLifeCellAmt = (st, sIdx, d) => {
+                const cell = (currentGrid && currentGrid[sIdx]) ? currentGrid[sIdx][d] : null;
+                const sym = (cell && typeof cell === 'object') ? (cell.symbol || '') : (cell || '');
+                let workAmt = 0;
+                if (sym === '○' || sym === '〇' || sym === '◯' || sym === '早' || sym === '遅' || sym === 'E' || sym === '8時' || sym === 'ハヤ' || sym === 'オソ' || sym === 'イブ') {
+                    workAmt = 1.0;
+                } else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○') {
+                    workAmt = 0.5;
+                }
+                const isHa12 = (st.haSection === 'ハ1' || st.haSection === 'ハ2');
+                const isHa34 = (st.haSection === 'ハ3' || st.haSection === 'ハ4' || st.haSection === 'ハ南');
+                const factor = st.isZeroCount ? 0 : ((st.isHalf || isHa12 || isHa34) ? 0.5 : 1.0);
+                return { sym, workAmt, realAmt: workAmt * factor, isH8: sym === '8時' };
             };
 
-            const lifeDates = term.dates || [];
-            const vWorkCounts = new Array(NUM_DAYS).fill(0);
-            const vRealCounts = new Array(NUM_DAYS).fill(0);
-            const tWorkCounts = new Array(NUM_DAYS).fill(0);
-            const tRealCounts = new Array(NUM_DAYS).fill(0);
-            const h8Counts = new Array(NUM_DAYS).fill(0);
+            const jobOrderOf = (st) => {
+                const jt = (st.jobTitle || '').toUpperCase();
+                if (jt === 'PT') return 0;
+                if (jt === 'OT') return 1;
+                if (jt === 'ST') return 2;
+                if (st.lifeSection === '通所') return 3;
+                if (st.haSection) return 4;
+                if (st.lifeSection === 'Cl2') return 5;
+                return 6;
+            };
 
-            for (let d = 0; d < NUM_DAYS; d++) {
-                staffList.forEach((st, sIdx) => {
-                    if (st.isUnused) return;
-                    const sec = st.lifeSection || '';
-                    if (sec === '管理' || sec === 'Cl1') return;
-                    const cell = (currentGrid && currentGrid[sIdx]) ? currentGrid[sIdx][d] : null;
-                    const sym = (cell && typeof cell === 'object') ? (cell.symbol || '') : (cell || '');
-                    let workAmt = 0;
-                    if (sym === '○' || sym === '〇' || sym === '◯' || sym === '早' || sym === '遅' || sym === 'E' || sym === '8時' || sym === 'ハヤ' || sym === 'オソ' || sym === 'イブ') {
-                        workAmt = 1.0;
-                    } else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○') {
-                        workAmt = 0.5;
-                    }
-                    if (sym === '8時') h8Counts[d]++;
-                    if (workAmt <= 0) return;
+            // セクション分類
+            const lifeGroups = [
+                { key: 'kanri', label: '管理', bg: '#f5f3ff', color: '#6d28d9', showH8: false, indices: [] },
+                { key: 'houmon', label: '訪問', bg: '#f0f9ff', color: '#0369a1', showH8: true, indices: [] },
+                { key: 'tsusho', label: '通所', bg: '#fffbeb', color: '#b45309', showH8: false, indices: [] },
+                { key: 'cl1', label: 'クラーク', bg: '#f1f5f9', color: '#334155', showH8: false, indices: [] }
+            ];
+            const lifeOtherIndices = [];
 
-                    const isHa12 = (st.haSection === 'ハ1' || st.haSection === 'ハ2');
-                    const isHa34 = (st.haSection === 'ハ3' || st.haSection === 'ハ4' || st.haSection === 'ハ南');
-                    const factor = st.isZeroCount ? 0 : ((st.isHalf || isHa12 || isHa34) ? 0.5 : 1.0);
-                    const realAmt = workAmt * factor;
+            validStaffIndices.forEach(s => {
+                const st = staffList[s];
+                const sec = st.lifeSection || '';
+                const isHa12 = (st.haSection === 'ハ1' || st.haSection === 'ハ2');
+                const isHa34 = (st.haSection === 'ハ3' || st.haSection === 'ハ4' || st.haSection === 'ハ南');
+                if (sec === '管理') lifeGroups[0].indices.push(s);
+                else if (sec === '訪問' || isHa12) lifeGroups[1].indices.push(s);
+                else if (sec === '通所' || sec === 'Cl2' || isHa34) lifeGroups[2].indices.push(s);
+                else if (sec === 'Cl1') lifeGroups[3].indices.push(s);
+                else lifeOtherIndices.push(s);
+            });
 
-                    if (sec === '訪問' || isHa12) {
-                        vWorkCounts[d] += workAmt;
-                        vRealCounts[d] += realAmt;
-                    } else if (sec === '通所' || sec === 'Cl2' || isHa34) {
-                        tWorkCounts[d] += workAmt;
-                        tRealCounts[d] += realAmt;
-                    }
-                });
-            }
+            // 訪問・通所は PT → OT → ST → その他（ハ・Cl2）順に並べる
+            lifeGroups[1].indices.sort((a, b) => jobOrderOf(staffList[a]) - jobOrderOf(staffList[b]) || a - b);
+            lifeGroups[2].indices.sort((a, b) => jobOrderOf(staffList[a]) - jobOrderOf(staffList[b]) || a - b);
 
-            const buildLifeFoot = (includePrev7) => {
+            // 各グループの日別集計を算出
+            const calcGroupStats = (indices) => {
+                const workArr = new Array(NUM_DAYS).fill(0);
+                const realArr = new Array(NUM_DAYS).fill(0);
+                const h8Arr = new Array(NUM_DAYS).fill(0);
+                for (let d = 0; d < NUM_DAYS; d++) {
+                    indices.forEach(sIdx => {
+                        const st = staffList[sIdx];
+                        if (!st || st.isUnused) return;
+                        const a = calcLifeCellAmt(st, sIdx, d);
+                        if (a.isH8) h8Arr[d]++;
+                        workArr[d] += a.workAmt;
+                        realArr[d] += a.realAmt;
+                    });
+                }
+                return { workArr, realArr, h8Arr };
+            };
+
+            const kanriStats = calcGroupStats(lifeGroups[0].indices);
+            const houmonStats = calcGroupStats(lifeGroups[1].indices);
+            const tsushoStats = calcGroupStats(lifeGroups[2].indices);
+            const cl1Stats = calcGroupStats(lifeGroups[3].indices);
+            const groupStatsMap = { kanri: kanriStats, houmon: houmonStats, tsusho: tsushoStats, cl1: cl1Stats };
+
+            const buildLifeSummaryRows = (includePrev7) => {
                 const prevPad = includePrev7 ? '<td class="prev-col-cell border-thick-right" colspan="7"></td>' : '';
-                const vWorkSum = Number(vWorkCounts.reduce((a, b) => a + b, 0).toFixed(1));
-                const vRealSum = Number(vRealCounts.reduce((a, b) => a + b, 0).toFixed(1));
-                const tWorkSum = Number(tWorkCounts.reduce((a, b) => a + b, 0).toFixed(1));
-                const tRealSum = Number(tRealCounts.reduce((a, b) => a + b, 0).toFixed(1));
-                const h8Sum = h8Counts.reduce((a, b) => a + b, 0);
+                const vWorkSum = Number(houmonStats.workArr.reduce((a, b) => a + b, 0).toFixed(1));
+                const vRealSum = Number(houmonStats.realArr.reduce((a, b) => a + b, 0).toFixed(1));
+                const tWorkSum = Number(tsushoStats.workArr.reduce((a, b) => a + b, 0).toFixed(1));
+                const tRealSum = Number(tsushoStats.realArr.reduce((a, b) => a + b, 0).toFixed(1));
+                const h8Sum = houmonStats.h8Arr.reduce((a, b) => a + b, 0);
 
-                let lf = `<tr style="background:#f0f9ff; font-weight:bold;"><th class="sticky-col-1 border-thick-right" colspan="2" style="color:#0369a1;">訪問出勤人数合計</th>${prevPad}`;
-                for (let d = 0; d < NUM_DAYS; d++) lf += `<td class="${getDayBorderClass(d)} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:#0369a1;">${Number(vWorkCounts[d].toFixed(1))}</td>`;
-                lf += `<td style="font-weight:700; color:#0369a1;">${vWorkSum}</td><td colspan="8" style="color:#94a3b8;">-</td></tr>`;
+                let lf = `<tr class="sticky-summary-row" style="background:#f0f9ff; font-weight:bold;"><th class="sticky-col-1 border-thick-right" colspan="2" style="background:#e0f2fe !important; color:#0369a1;">訪問出勤人数合計</th>${prevPad}`;
+                for (let d = 0; d < NUM_DAYS; d++) lf += `<td class="${getDayBorderClass(d)} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:#0369a1; background:#f0f9ff;">${Number(houmonStats.workArr[d].toFixed(1))}</td>`;
+                lf += `<td style="font-weight:700; color:#0369a1; background:#f0f9ff;">${vWorkSum}</td><td colspan="8" style="color:#94a3b8; background:#f0f9ff;">-</td></tr>`;
 
-                lf += `<tr style="background:#f0f9ff; font-weight:bold;"><th class="sticky-col-1 border-thick-right" colspan="2" style="color:#0284c7;">訪問実数合計</th>${prevPad}`;
-                for (let d = 0; d < NUM_DAYS; d++) lf += `<td class="${getDayBorderClass(d)} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:#0284c7;">${Number(vRealCounts[d].toFixed(1))}</td>`;
-                lf += `<td style="font-weight:700; color:#0284c7;">${vRealSum}</td><td colspan="8" style="color:#94a3b8;">-</td></tr>`;
+                lf += `<tr class="sticky-summary-row" style="background:#f0f9ff; font-weight:bold;"><th class="sticky-col-1 border-thick-right" colspan="2" style="background:#e0f2fe !important; color:#0284c7;">訪問実数合計</th>${prevPad}`;
+                for (let d = 0; d < NUM_DAYS; d++) lf += `<td class="${getDayBorderClass(d)} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:#0284c7; background:#f0f9ff;">${Number(houmonStats.realArr[d].toFixed(1))}</td>`;
+                lf += `<td style="font-weight:700; color:#0284c7; background:#f0f9ff;">${vRealSum}</td><td colspan="8" style="color:#94a3b8; background:#f0f9ff;">-</td></tr>`;
 
-                lf += `<tr style="background:#fffbeb; font-weight:bold;"><th class="sticky-col-1 border-thick-right" colspan="2" style="color:#b45309;">通所出勤人数合計</th>${prevPad}`;
-                for (let d = 0; d < NUM_DAYS; d++) lf += `<td class="${getDayBorderClass(d)} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:#b45309;">${Number(tWorkCounts[d].toFixed(1))}</td>`;
-                lf += `<td style="font-weight:700; color:#b45309;">${tWorkSum}</td><td colspan="8" style="color:#94a3b8;">-</td></tr>`;
+                lf += `<tr class="sticky-summary-row" style="background:#fffbeb; font-weight:bold;"><th class="sticky-col-1 border-thick-right" colspan="2" style="background:#fef3c7 !important; color:#b45309;">通所出勤人数合計</th>${prevPad}`;
+                for (let d = 0; d < NUM_DAYS; d++) lf += `<td class="${getDayBorderClass(d)} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:#b45309; background:#fffbeb;">${Number(tsushoStats.workArr[d].toFixed(1))}</td>`;
+                lf += `<td style="font-weight:700; color:#b45309; background:#fffbeb;">${tWorkSum}</td><td colspan="8" style="color:#94a3b8; background:#fffbeb;">-</td></tr>`;
 
-                lf += `<tr style="background:#fffbeb; font-weight:bold;"><th class="sticky-col-1 border-thick-right" colspan="2" style="color:#d97706;">通所実数合計</th>${prevPad}`;
-                for (let d = 0; d < NUM_DAYS; d++) lf += `<td class="${getDayBorderClass(d)} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:#d97706;">${Number(tRealCounts[d].toFixed(1))}</td>`;
-                lf += `<td style="font-weight:700; color:#d97706;">${tRealSum}</td><td colspan="8" style="color:#94a3b8;">-</td></tr>`;
+                lf += `<tr class="sticky-summary-row" style="background:#fffbeb; font-weight:bold;"><th class="sticky-col-1 border-thick-right" colspan="2" style="background:#fef3c7 !important; color:#d97706;">通所実数合計</th>${prevPad}`;
+                for (let d = 0; d < NUM_DAYS; d++) lf += `<td class="${getDayBorderClass(d)} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:#d97706; background:#fffbeb;">${Number(tsushoStats.realArr[d].toFixed(1))}</td>`;
+                lf += `<td style="font-weight:700; color:#d97706; background:#fffbeb;">${tRealSum}</td><td colspan="8" style="color:#94a3b8; background:#fffbeb;">-</td></tr>`;
 
-                lf += `<tr style="background:#f8fafc; font-weight:600; font-size:0.85rem;"><th class="sticky-col-1 border-thick-right border-thick-bottom" colspan="2" style="color:#334155;">訪問8時</th>${prevPad}`;
+                lf += `<tr class="sticky-summary-row sticky-summary-last" style="background:#f8fafc; font-weight:600; font-size:0.82rem;"><th class="sticky-col-1 border-thick-right" colspan="2" style="background:#f1f5f9 !important; color:#334155;">訪問8時</th>${prevPad}`;
                 for (let d = 0; d < NUM_DAYS; d++) {
                     const di = lifeDates[d];
                     const isWeekend = di ? (di.wIdx === 5 || di.wIdx === 6) : ((d % 7 === 5) || (d % 7 === 6));
-                    const h8Val = h8Counts[d];
+                    const h8Val = houmonStats.h8Arr[d];
                     const needH8 = isWeekend ? 0 : 1;
                     const isH8Mismatch = (h8Val !== needH8);
-                    lf += `<td class="${getDayBorderClass(d)} ${isH8Mismatch ? 'conflict-highlight' : ''} border-thick-bottom col-day-fixed" data-d="${d}" data-footer-stat="h8" title="${isH8Mismatch ? `8時人数不一致（現在: ${h8Val}名 / 基準: ${needH8}名）` : `8時: ${h8Val}名`}" style="width:52px; min-width:52px; max-width:52px; color:#334155; font-weight:700;">${h8Val}</td>`;
+                    lf += `<td class="${getDayBorderClass(d)} ${isH8Mismatch ? 'conflict-highlight' : ''} col-day-fixed" data-d="${d}" data-footer-stat="h8" title="${isH8Mismatch ? `8時人数不一致（現在: ${h8Val}名 / 基準: ${needH8}名）` : `8時: ${h8Val}名`}" style="width:52px; min-width:52px; max-width:52px; color:#334155; font-weight:700;">${h8Val}</td>`;
                 }
-                lf += `<td class="border-thick-bottom" style="font-weight:700; color:#334155;">${h8Sum}</td><td class="border-thick-bottom" colspan="8" style="color:#94a3b8;">-</td></tr>`;
+                lf += `<td style="font-weight:700; color:#334155;">${h8Sum}</td><td colspan="8" style="color:#94a3b8;">-</td></tr>`;
                 return lf;
             };
 
-            thead.innerHTML = buildHeaderBase(true);
+            const renderLifeStaffRow = (s, runningNo, idxInSec, includePrev7) => {
+                const staff = staffList[s];
+                const staffStat = stats.staffStats[s];
+                const zebraCls = (idxInSec % 2 === 1) ? 'staff-zebra-even' : '';
+                let r = `<tr class="${zebraCls}">`;
+                r += `<td class="sticky-col-1 font-mono">${runningNo}</td>`;
+                r += `<td class="sticky-col-2 border-thick-right">${escapeHtmlText(staff.name)}</td>`;
+                if (includePrev7) r += renderPrev7Cells(staff);
+
+                for (let d = 0; d < NUM_DAYS; d++) {
+                    const cell = grid[s][d];
+                    const displaySym = cell.symbol ? cell.symbol.replace(/[◦•･◯〇●]/g, '○') : '';
+                    const isRef = isRefreshHolidaySymbol(displaySym) || isRefreshHolidaySymbol(cell.symbol);
+                    const isCellFixed = cell.isFixed && !isRef;
+                    const cls = isCellFixed ? 'day-cell fixed-cell' : (isRef ? 'day-cell auto-ref-cell' : 'day-cell auto-cell');
+                    const thickCls = getDayBorderClass(d);
+                    let specialCls = '';
+                    if (displaySym === '早') specialCls = ' cell-special-early';
+                    else if (displaySym === '遅') specialCls = ' cell-special-late';
+                    else if (displaySym === 'E') specialCls = ' cell-special-eve';
+                    const titleText = isCellFixed ? '🔒 事前固定希望枠（赤字・太字保持）' : (isRef ? '🌴 自動配分リフ（通常編集自由）' : 'システム自動配置');
+                    r += `<td class="${cls} ${thickCls}${specialCls}" data-sym="${displaySym}" data-s="${s}" data-d="${d}" title="${titleText}">${displaySym}</td>`;
+                }
+                r += `
+                    <td class="stat-cell" data-s="${s}" data-stat="work" style="font-weight:700; color:#1e293b; background:transparent;">${staffStat.workDays}</td>
+                    <td class="stat-cell ${(!staff.isUnused && !staff.isLongLeave && staffStat.offDays !== 8) ? 'holiday-alert-cell' : ''}" data-s="${s}" data-stat="off" title="${staff.isLongLeave ? '休暇（育休・産休・傷病休暇）' : (staffStat.offDays !== 8 ? '公休が8日ではありません（現在:' + staffStat.offDays + '日）' : '公休8日')}" style="font-weight:700; color:#1e293b;">${staffStat.offDays}</td>
+                    <td class="stat-cell" data-s="${s}" data-stat="paid" style="font-weight:800; color:#1e293b; background:transparent;">${staffStat.paidDays}</td>
+                    <td class="stat-cell" data-s="${s}" data-stat="ref" style="font-weight:600; color:#1e293b; background:transparent;">${staffStat.refDays}</td>
+                    <td class="stat-cell" data-s="${s}" data-stat="early" style="font-weight:600; color:#334155; background:transparent;">${staffStat.early}</td>
+                    <td class="stat-cell" data-s="${s}" data-stat="late" style="font-weight:600; color:#334155; background:transparent;">${staffStat.late}</td>
+                    <td class="stat-cell" data-s="${s}" data-stat="eve" style="font-weight:600; color:#334155; background:transparent;">${staffStat.eve}</td>
+                    <td class="stat-cell" data-s="${s}" data-stat="h8" style="font-weight:600; color:#334155; background:transparent;">${staffStat.h8}</td>
+                    <td class="remarks-cell" style="min-width:${outputRemarksWidth}px; width:${outputRemarksWidth}px; max-width:none; text-align:left; font-size:0.8rem; color:#475569; padding:2px 8px; white-space:nowrap; background:transparent;">${escapeHtmlText(staff.remarks || '')}</td>
+                </tr>`;
+                return r;
+            };
+
+            const buildLifeBody = (includePrev7) => {
+                const prevPad = includePrev7 ? '<td class="prev-col-cell border-thick-right" colspan="7"></td>' : '';
+                let bHtml = '';
+                let runningNo = 1;
+
+                lifeGroups.forEach(grp => {
+                    if (grp.indices.length === 0) return;
+                    grp.indices.forEach((s, idxInSec) => {
+                        bHtml += renderLifeStaffRow(s, runningNo++, idxInSec, includePrev7);
+                    });
+
+                    // 直下集計（勤務と集計の境目は二重線）
+                    const gs = groupStatsMap[grp.key];
+                    const wSum = Number(gs.workArr.reduce((a, b) => a + b, 0).toFixed(1));
+                    const rSum = Number(gs.realArr.reduce((a, b) => a + b, 0).toFixed(1));
+                    const h8Sum = gs.h8Arr.reduce((a, b) => a + b, 0);
+
+                    bHtml += `<tr class="section-subtotal-first" style="background:${grp.bg}; font-weight:800;">
+                        <th class="sticky-col-1 border-thick-right" colspan="2" style="background:${grp.bg} !important; color:${grp.color}; text-align:center;">${grp.label} 出勤人数</th>${prevPad}`;
+                    for (let d = 0; d < NUM_DAYS; d++) {
+                        bHtml += `<td class="${getDayBorderClass(d)} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:${grp.color}; background:${grp.bg};">${Number(gs.workArr[d].toFixed(1))}</td>`;
+                    }
+                    bHtml += `<td style="font-weight:800; color:${grp.color}; background:${grp.bg};">${wSum}</td><td colspan="8" style="color:#94a3b8; background:${grp.bg};">-</td></tr>`;
+
+                    const realLastCls = grp.showH8 ? '' : 'section-subtotal-row';
+                    bHtml += `<tr class="${realLastCls}" style="background:${grp.bg}; font-weight:800;">
+                        <th class="sticky-col-1 border-thick-right" colspan="2" style="background:${grp.bg} !important; color:${grp.color}; text-align:center;">${grp.label} 実数</th>${prevPad}`;
+                    for (let d = 0; d < NUM_DAYS; d++) {
+                        bHtml += `<td class="${getDayBorderClass(d)} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:${grp.color}; background:${grp.bg};">${Number(gs.realArr[d].toFixed(1))}</td>`;
+                    }
+                    bHtml += `<td style="font-weight:800; color:${grp.color}; background:${grp.bg};">${rSum}</td><td colspan="8" style="color:#94a3b8; background:${grp.bg};">-</td></tr>`;
+
+                    if (grp.showH8) {
+                        bHtml += `<tr class="section-subtotal-row" style="background:#f8fafc; font-weight:800;">
+                            <th class="sticky-col-1 border-thick-right" colspan="2" style="background:#f1f5f9 !important; color:#334155; text-align:center;">${grp.label} 8時</th>${prevPad}`;
+                        for (let d = 0; d < NUM_DAYS; d++) {
+                            const di = lifeDates[d];
+                            const isWeekend = di ? (di.wIdx === 5 || di.wIdx === 6) : ((d % 7 === 5) || (d % 7 === 6));
+                            const h8Val = gs.h8Arr[d];
+                            const needH8 = isWeekend ? 0 : 1;
+                            const isH8Mismatch = (h8Val !== needH8);
+                            bHtml += `<td class="${getDayBorderClass(d)} ${isH8Mismatch ? 'conflict-highlight' : ''} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:#334155;">${h8Val}</td>`;
+                        }
+                        bHtml += `<td style="font-weight:800; color:#334155;">${h8Sum}</td><td colspan="8" style="color:#94a3b8;">-</td></tr>`;
+                    }
+                });
+
+                if (lifeOtherIndices.length > 0) {
+                    lifeOtherIndices.forEach((s, idxInSec) => {
+                        bHtml += renderLifeStaffRow(s, runningNo++, idxInSec, includePrev7);
+                    });
+                }
+                return bHtml;
+            };
+
+            thead.innerHTML = buildLifeSummaryRows(true) + buildHeaderBase(true);
             tbody.innerHTML = buildLifeBody(true);
-            tfoot.innerHTML = buildLifeFoot(true);
+            tfoot.innerHTML = '';
             if (checkThead && checkTbody && checkTfoot) {
-                checkThead.innerHTML = buildHeaderBase(false);
+                checkThead.innerHTML = buildLifeSummaryRows(false) + buildHeaderBase(false);
                 checkTbody.innerHTML = buildLifeBody(false);
-                checkTfoot.innerHTML = buildLifeFoot(false);
+                checkTfoot.innerHTML = '';
             }
             attachOutputTableEvents();
             return;
@@ -6435,7 +6531,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const renderSectionSubtotalRow = (secObj, includePrev7) => {
             const prevPad = includePrev7 ? `<td class="prev-col-cell border-thick-right" colspan="7" style="background:${secObj.bg} !important;"></td>` : '';
-            let rowH = `<tr class="section-subtotal-row" style="background:${secObj.bg}; font-weight:800; font-size:0.82rem;">
+            let rowH = `<tr class="section-subtotal-row section-subtotal-first" style="background:${secObj.bg}; font-weight:800; font-size:0.82rem;">
                 <th class="sticky-col-1 border-thick-right" colspan="2" style="background:${secObj.bg} !important; color:${secObj.color}; text-align:center;">${secObj.label}</th>${prevPad}`;
             let secTotalSum = 0;
             for (let d = 0; d < NUM_DAYS; d++) {
@@ -6642,12 +6738,12 @@ document.addEventListener('DOMContentLoaded', () => {
             return bHtml;
         };
 
-        thead.innerHTML = buildHeaderBase(true) + buildFloorSummaryRows(true);
+        thead.innerHTML = buildFloorSummaryRows(true) + buildHeaderBase(true);
         tbody.innerHTML = buildFloorBody(true);
         tfoot.innerHTML = '';
 
         if (checkThead && checkTbody && checkTfoot) {
-            checkThead.innerHTML = buildHeaderBase(false) + buildFloorSummaryRows(false);
+            checkThead.innerHTML = buildFloorSummaryRows(false) + buildHeaderBase(false);
             checkTbody.innerHTML = buildFloorBody(false);
             checkTfoot.innerHTML = '';
         }
@@ -6688,8 +6784,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     );
                     cells.forEach(cell => {
                         cell.classList.add('conflict-highlight');
-                        cell.setAttribute('data-conflict-reason', item.reason || '制約違反');
-                        cell.title = `⚠️ 【制約違反】${item.reason || '制約が守られていません'}`;
+                        const newReason = item.reason || '制約が守られていません';
+                        const prevReason = cell.getAttribute('data-conflict-reason') || '';
+                        const mergedReason = prevReason
+                            ? (prevReason.includes(newReason) ? prevReason : `${prevReason}\n${newReason}`)
+                            : newReason;
+                        cell.setAttribute('data-conflict-reason', mergedReason);
+                        cell.title = mergedReason.split('\n').map(r => `⚠️ 【制約違反】${r}`).join('\n');
                     });
                 }
             });

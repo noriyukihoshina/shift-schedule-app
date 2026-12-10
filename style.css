@@ -1487,43 +1487,55 @@ td.remarks-col {
     word-break: keep-all !important;
 }
 
-/* ★ ユーザー指示 (ver.38.0): 修正作業エリア・最終チェックの上部青いエラーボックスを撤去し、全体集計をテーブル上部へスクロール固定表示 */
+/* ★ ユーザー指示 (ver.38.0 / ver.38.1):
+   ・修正作業エリア・最終チェックの上部青いエラーボックスを撤去
+   ・全体集計＋日付ヘッダー（#outputTableHead / #checkTableHead）をスクロール固定表示
+   ・各セクション勤務と直下集計の境目を二重線（border-top: 4px double）で明確化 */
 #outputConflictAlertBanner,
 #checkConflictAlertBanner {
     display: none !important;
 }
 
-#outputTable thead,
-#checkTable thead {
-    position: sticky;
-    top: 0;
-    z-index: 20;
+#outputSheetWrapper,
+#checkSheetWrapper {
+    overflow: auto !important;
+    max-height: calc(100vh - 180px) !important;
+    position: relative !important;
 }
 
-#outputTable thead th,
-#outputTable thead td,
-#checkTable thead th,
-#checkTable thead td {
-    position: static;
-    top: auto;
+#outputTableHead,
+#checkTableHead {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 25 !important;
+    background: #f8fafc;
+    box-shadow: 0 2px 4px rgba(15, 23, 42, 0.12);
 }
 
-#outputTable thead th.sticky-col-1,
-#outputTable thead td.sticky-col-1,
-#checkTable thead th.sticky-col-1,
-#checkTable thead td.sticky-col-1 {
+#outputTableHead th,
+#outputTableHead td,
+#checkTableHead th,
+#checkTableHead td {
+    position: static !important;
+    top: auto !important;
+}
+
+#outputTableHead th.sticky-col-1,
+#outputTableHead td.sticky-col-1,
+#checkTableHead th.sticky-col-1,
+#checkTableHead td.sticky-col-1 {
     position: sticky !important;
     left: 0 !important;
-    z-index: 30 !important;
+    z-index: 35 !important;
 }
 
-#outputTable thead th.sticky-col-2,
-#outputTable thead td.sticky-col-2,
-#checkTable thead th.sticky-col-2,
-#checkTable thead td.sticky-col-2 {
+#outputTableHead th.sticky-col-2,
+#outputTableHead td.sticky-col-2,
+#checkTableHead th.sticky-col-2,
+#checkTableHead td.sticky-col-2 {
     position: sticky !important;
     left: 45px !important;
-    z-index: 30 !important;
+    z-index: 35 !important;
 }
 
 tr.sticky-summary-row th,
@@ -1542,9 +1554,13 @@ tr.sticky-summary-row.sticky-summary-last td {
 tr.section-subtotal-row th,
 tr.section-subtotal-row td {
     background: #f1f5f9 !important;
-    border-top: 1.5px solid #94a3b8 !important;
     border-bottom: 3px solid #334155 !important;
     font-weight: 800;
+}
+
+tr.section-subtotal-first th,
+tr.section-subtotal-first td {
+    border-top: 4px double #334155 !important;
 }
 
 /* ★ ユーザー指示: 「出」を「出張」に変更（枠に収まるようフォント調整） */

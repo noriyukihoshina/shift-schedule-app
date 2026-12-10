@@ -1291,14 +1291,17 @@ class ShiftScheduler {
             }
             if (floorStaff.length === 0) return;
 
-            // スケ可スタッフを idx 0 と idx 1 に配置
+            // スケ可スタッフを idx 0 と idx 1 に配置（同順位内は実行ごとにランダム化）
+            const stRand = {};
+            floorStaff.forEach(s => { stRand[s] = Math.random(); });
             floorStaff.sort((a, b) => {
                 const sA = this.staffList[a].canSched ? 1 : 0;
                 const sB = this.staffList[b].canSched ? 1 : 0;
-                return sB - sA;
+                if (sB !== sA) return sB - sA;
+                return stRand[a] - stRand[b];
             });
 
-            const floorShift = fIdx; // フロアごとに1日ずつシフト
+            const floorShift = (fIdx + Math.floor(Math.random() * 7)) % 7; // 実行ごとに開始位相をランダム化
 
             floorStaff.forEach((s, idxInFloor) => {
                 let currentOff = 0;
@@ -2024,9 +2027,16 @@ class ShiftScheduler {
             }
         }
 
-        // 2. 全スタッフの基本勤務表を solveStaffScheduleWeekly（厳格CSPソルバー）で生成！
+        // 2. 全スタッフの基本勤務表を solveStaffScheduleWeekly（厳格CSPソルバー）で生成！（実行ごとに処理順をランダム化）
+        const lifeOrder = [];
         for (let s = 0; s < this.numStaff; s++) {
-            if (this.staffList[s].isUnused) continue;
+            if (!this.staffList[s].isUnused) lifeOrder.push(s);
+        }
+        for (let i = lifeOrder.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            const tmp = lifeOrder[i]; lifeOrder[i] = lifeOrder[j]; lifeOrder[j] = tmp;
+        }
+        for (const s of lifeOrder) {
             const maxConsec = this.staffList[s].allow6Consec ? 6 : 5;
             const solved = this.solveStaffScheduleWeekly(s, stdHols, maxConsec);
             if (solved) {
@@ -3789,19 +3799,12 @@ class ShiftScheduler {
             if (st.isSubChief) return 2;
             return 3;
         };
-        const secSeqCounters = {};
-        const withinSecOrder = {};
-        for (const s of solveOrder) {
-            const key = `${rankOf(s)}_${this.staffList[s].section || 'OTHER'}`;
-            secSeqCounters[key] = (secSeqCounters[key] || 0);
-            withinSecOrder[s] = secSeqCounters[key];
-            secSeqCounters[key]++;
-        }
+        const randKey = {};
+        for (const s of solveOrder) randKey[s] = Math.random();
         solveOrder.sort((a, b) => {
             const rA = rankOf(a), rB = rankOf(b);
             if (rA !== rB) return rA - rB;
-            if (withinSecOrder[a] !== withinSecOrder[b]) return withinSecOrder[a] - withinSecOrder[b];
-            return a - b;
+            return randKey[a] - randKey[b];
         });
 
         for (const s of solveOrder) {
@@ -4572,7 +4575,7 @@ class ShiftScheduler {
                     costB += Math.pow(afterSecB - idealSecAfter, 2) * wLen * 0.6;
                 }
             }
-            return costA - costB;
+            return (costA - costB) + (Math.random() - 0.5) * 0.35;
         });
 
         // 選択された休日候補のスコア計算ヘルパー
@@ -4635,6 +4638,8 @@ class ShiftScheduler {
                 if (isHolidaySymbol(prev)) score += 20;
                 if (isHolidaySymbol(next)) score += 20;
             }
+            // ★ ユーザー指示 (ver.38.1): 自動生成をやり直すたびに別パターンの候補が得られるよう適度なランダム揺らぎを付与
+            score += (Math.random() - 0.5) * 45;
             return score;
         }
 
@@ -7580,10 +7585,14 @@ function validateScheduleGrid(grid, staffList, options = {}) {
                     const sLabel = sIdxSeq < pLen ? `前${pLen - sIdxSeq}日` : formatDateLabel(sIdxSeq - pLen);
                     const eLabel = eIdxSeq < pLen ? `前${pLen - eIdxSeq}日` : formatDateLabel(eIdxSeq - pLen);
                     const ruleMsg = staff.allow6Consec ? '6連勤許可（7日以上連続は不可）' : '最大5連勤（6日以上連続は不可）';
-                    errors.push(`【スタッフ No.${staff.id} ${staff.name}】${sLabel}〜${eLabel}で公休なし${nonOffStreak.length}日連続となっています（要件: ${ruleMsg}）。`);
+                    const isAllWork = nonOffStreak.every(seqDay => isWorkSymbol(sequence[seqDay]));
+                    const cellReason = isAllWork
+                        ? `最大${maxAllowed}連勤を超過しています（${nonOffStreak.length}連勤は不可）`
+                        : `公休間隔が上限(${maxAllowed}日)を超えています（公休なし${nonOffStreak.length}日連続）`;
+                    errors.push(`【スタッフ No.${staff.id} ${staff.name}】${sLabel}〜${eLabel}で${isAllWork ? `${nonOffStreak.length}連勤` : `公休なし${nonOffStreak.length}日連続`}となっています（要件: ${ruleMsg}）。`);
                     nonOffStreak.forEach(seqDay => {
                         if (seqDay >= pLen) {
-                            addConflict(s, seqDay - pLen, `公休間隔が上限(${maxAllowed}日)を超えています`);
+                            addConflict(s, seqDay - pLen, cellReason);
                         }
                     });
                 }
@@ -7593,23 +7602,27 @@ function validateScheduleGrid(grid, staffList, options = {}) {
         }
 
         // D. 5連勤後の2連休チェック（allow6Consecがfalseのスタッフ。係長が土日希望出勤により単休＋平日代休となる場合は柔軟許容）
+        // ★ ユーザー指示 (ver.38.1): 6日目も出勤している場合は「6連勤（最大5連勤超過）」であり「5連勤後2連休違反」ではないため、
+        //    6日目(idx+1)が休日であり、かつ7日目(idx+2)が休日でない場合（＝5連勤＋単休＋出勤）のみ検知する。
         if (!staff.allow6Consec && !staff.isSectionChief) {
             let workStreak = 0;
             for (let idx = 0; idx < sequence.length; idx++) {
                 if (isWorkSymbol(sequence[idx])) {
                     workStreak++;
                     if (workStreak === 5) {
-                        for (let offOffset = 1; offOffset <= 2; offOffset++) {
-                            const checkIdx = idx + offOffset;
-                            if (checkIdx < sequence.length) {
-                                const sym = sequence[checkIdx];
-                                if (sym !== '' && !isHolidaySymbol(sym)) {
-                                    const targetD = checkIdx - pLen;
-                                    const targetLabel = (targetD >= 0 && targetD < numDays) ? formatDateLabel(targetD) : `${targetD + 1}日目`;
-                                    errors.push(`【スタッフ No.${staff.id} ${staff.name}】5連勤直後の${targetLabel}は2連休（休・有・リフ）が必要です（現在:「${sym}」）。`);
-                                    if (targetD >= 0 && targetD < numDays) {
-                                        addConflict(s, targetD, `5連勤の直後は2連休が必要です`);
-                                    }
+                        const next1Idx = idx + 1;
+                        const next2Idx = idx + 2;
+                        const sym1 = next1Idx < sequence.length ? sequence[next1Idx] : '';
+                        // 6日目が連続出勤なら6連勤エラー(C)に任せる
+                        if (sym1 !== '' && isWorkSymbol(sym1)) continue;
+                        if (next2Idx < sequence.length) {
+                            const sym2 = sequence[next2Idx];
+                            if (sym2 !== '' && !isHolidaySymbol(sym2)) {
+                                const targetD = next2Idx - pLen;
+                                const targetLabel = (targetD >= 0 && targetD < numDays) ? formatDateLabel(targetD) : `${targetD + 1}日目`;
+                                errors.push(`【スタッフ No.${staff.id} ${staff.name}】5連勤直後の${targetLabel}は2連休（休・有・リフ）が必要です（現在:「${sym2}」）。`);
+                                if (targetD >= 0 && targetD < numDays) {
+                                    addConflict(s, targetD, `5連勤の直後は2連休が必要です`);
                                 }
                             }
                         }
