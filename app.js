@@ -12228,24 +12228,94 @@ function renderMasterIntegrationView() {
             return r;
         };
 
-        const appendNumericSummaryRow = (label, dailyVals, styleId = 9, isSubtotal = true) => {
+        const appendNumericSummaryRow = (label, dailyVals, styleId = 9, isSubtotal = true, formulaBuilder = null) => {
             const r = nextRow();
             const baseS = (styleId === 9 && !isSubtotal) ? 29 : styleId;
             const thickS = (styleId === 9) ? (isSubtotal ? 28 : 30) : styleId;
-            sheet1 += `\n    <row r="${r}" ht="21" customHeight="1">
+            let rowXml = `\n    <row r="${r}" ht="21" customHeight="1">
       <c r="A${r}" s="${thickS}" t="inlineStr"><is><t>${escapeXmlText(label)}</t></is></c>`;
+            let totalSum = 0;
             for (let d = 0; d < numDays; d++) {
                 const col = toColLetter(2 + d);
                 const val = Number((dailyVals[d] || 0).toFixed(2));
+                totalSum += val;
                 const cellS = isRightThickDay(d) ? thickS : baseS;
-                sheet1 += `\n      <c r="${col}${r}" s="${cellS}"><v>${val}</v></c>`;
+                const fStr = formulaBuilder ? formulaBuilder(col, d) : '';
+                if (fStr) {
+                    rowXml += `\n      <c r="${col}${r}" s="${cellS}"><f>${fStr}</f><v>${val}</v></c>`;
+                } else {
+                    rowXml += `\n      <c r="${col}${r}" s="${cellS}"><v>${val}</v></c>`;
+                }
             }
-            sheet1 += `\n      <c r="${colWork}${r}" s="${baseS}"><f>SUM(${firstDayCol}${r}:${lastDayCol}${r})</f><v>0</v></c>`;
+            const sumVal = Number(totalSum.toFixed(2));
+            rowXml += `\n      <c r="${colWork}${r}" s="${baseS}"><f>SUM(${firstDayCol}${r}:${lastDayCol}${r})</f><v>${sumVal}</v></c>`;
             for (let c = 3 + numDays; c <= 10 + numDays; c++) {
-                sheet1 += `\n      <c r="${toColLetter(c)}${r}" s="${baseS}" t="inlineStr"><is><t>-</t></is></c>`;
+                rowXml += `\n      <c r="${toColLetter(c)}${r}" s="${baseS}" t="inlineStr"><is><t>-</t></is></c>`;
             }
-            sheet1 += `\n    </row>`;
+            rowXml += `\n    </row>`;
+            sheet1 += rowXml;
             return r;
+        };
+
+        // ★ Excel動的数式ビルダー群（ver.38.3: 手動修正時にすべての集計セルをリアルタイム自動再計算）
+        const compressRowsToRanges = (rows) => {
+            if (!rows || rows.length === 0) return [];
+            const sorted = [...new Set(rows)].sort((a, b) => a - b);
+            const ranges = [];
+            let s = sorted[0], e = sorted[0];
+            for (let i = 1; i < sorted.length; i++) {
+                if (sorted[i] === e + 1) { e = sorted[i]; }
+                else { ranges.push([s, e]); s = sorted[i]; e = sorted[i]; }
+            }
+            ranges.push([s, e]);
+            return ranges;
+        };
+
+        const makeRealWorkCountRngFormula = (rng) => {
+            return `COUNTIF(${rng},&quot;○&quot;)+COUNTIF(${rng},&quot;〇&quot;)+COUNTIF(${rng},&quot;早&quot;)+COUNTIF(${rng},&quot;遅&quot;)+COUNTIF(${rng},&quot;E&quot;)+COUNTIF(${rng},&quot;8時&quot;)+COUNTIF(${rng},&quot;ハヤ&quot;)+COUNTIF(${rng},&quot;オソ&quot;)+COUNTIF(${rng},&quot;イブ&quot;)+0.5*(COUNTIF(${rng},&quot;○/休&quot;)+COUNTIF(${rng},&quot;〇/休&quot;)+COUNTIF(${rng},&quot;休/○&quot;)+COUNTIF(${rng},&quot;休/〇&quot;)+COUNTIF(${rng},&quot;○/有&quot;)+COUNTIF(${rng},&quot;〇/有&quot;)+COUNTIF(${rng},&quot;有/○&quot;)+COUNTIF(${rng},&quot;有/〇&quot;))`;
+        };
+
+        const buildColRealFormula = (col, rowEntries) => {
+            const fullRows = rowEntries.filter(e => e.factor === 1.0).map(e => e.r);
+            const halfRows = rowEntries.filter(e => e.factor === 0.5).map(e => e.r);
+            const parts = [];
+            compressRowsToRanges(fullRows).forEach(([s, e]) => {
+                parts.push(makeRealWorkCountRngFormula(`${col}${s}:${col}${e}`));
+            });
+            if (halfRows.length > 0) {
+                const hParts = compressRowsToRanges(halfRows).map(([s, e]) => makeRealWorkCountRngFormula(`${col}${s}:${col}${e}`));
+                parts.push(`0.5*(${hParts.join('+')})`);
+            }
+            return parts.length > 0 ? parts.join('+') : '0';
+        };
+
+        const buildColWorkCountFormula = (col, rows, includeTrip = false) => {
+            const ranges = compressRowsToRanges(rows);
+            if (ranges.length === 0) return '0';
+            return ranges.map(([s, e]) => {
+                const rng = `${col}${s}:${col}${e}`;
+                const base = makeRealWorkCountRngFormula(rng);
+                return includeTrip ? `${base}+COUNTIF(${rng},&quot;出&quot;)+COUNTIF(${rng},&quot;出張&quot;)` : base;
+            }).join('+');
+        };
+
+        const buildColSymbolCountFormula = (col, rows, syms) => {
+            const ranges = compressRowsToRanges(rows);
+            if (ranges.length === 0 || !syms || syms.length === 0) return '0';
+            const parts = [];
+            ranges.forEach(([s, e]) => {
+                const rng = `${col}${s}:${col}${e}`;
+                syms.forEach(sym => {
+                    parts.push(`COUNTIF(${rng},&quot;${escapeXmlText(sym)}&quot;)`);
+                });
+            });
+            return parts.join('+');
+        };
+
+        const buildColSumRowRefsFormula = (col, rowNums) => {
+            const valid = (rowNums || []).filter(r => r > 0);
+            if (valid.length === 0) return '0';
+            return valid.map(r => `${col}${r}`).join('+');
         };
 
         const calcGroupDailyReal = (items, forceFactor = null) => {
@@ -12285,7 +12355,7 @@ function renderMasterIntegrationView() {
     </row>`;
 
         if (isST) {
-            // ★ STテーブル用 Excel (ver.38.0): 上部全階合計 → 階ごとの独立表（日付・曜日・スタッフ・階集計）
+            // ★ STテーブル用 Excel (ver.38.3): 上部全階合計(動的数式) → 階ごとの独立表（日付・曜日・スタッフ・階集計[動的数式]）
             const stFloors = [
                 { key: '1F', label: '1階ST' },
                 { key: '2F', label: '2階ST' },
@@ -12293,11 +12363,11 @@ function renderMasterIntegrationView() {
                 { key: '南', label: '南ST' }
             ];
             const allStItems = validStaffIndices.map(s => ({ staff: staffList[s], row: grid[s] || [] }));
-            appendDateHeaderRows('全階合計');
-            appendNumericSummaryRow('全階 出勤合計', calcGroupDailyCount(allStItems, (st, sym) => isWorkSymbol(sym)), 9, false);
-            appendNumericSummaryRow('全階 実数合計', calcGroupDailyReal(allStItems), 9, false);
-            appendNumericSummaryRow('全階 早', calcGroupDailyCount(allStItems, (st, sym) => sym === '早'), 10, false);
-            nextRow(); // 空行
+            // 2パス生成: 上部サマリー(Row 2..6 + 空行Row 7 = 6行)の後に階別表(Row 8〜)を生成し、行番号を確定させる
+            const headerXmlPrefix = sheet1;
+            sheet1 = '';
+            curRow = 8;
+            const floorWorkRows = [], floorRealRows = [], floorEarlyRows = [];
 
             stFloors.forEach(fl => {
                 const flItems = validStaffIndices
@@ -12308,30 +12378,161 @@ function renderMasterIntegrationView() {
                     .map(s => ({ staff: staffList[s], row: grid[s] || [] }));
                 if (flItems.length === 0) return;
                 appendDateHeaderRows(fl.label);
-                flItems.forEach((it, idx) => appendStaffRow(it.staff, it.row, idx));
-                appendNumericSummaryRow(`${fl.label} 出勤人数`, calcGroupDailyCount(flItems, (st, sym) => isWorkSymbol(sym)), 9, true);
-                appendNumericSummaryRow(`${fl.label} 実数`, calcGroupDailyReal(flItems), 9, false);
-                appendNumericSummaryRow(`${fl.label} 早`, calcGroupDailyCount(flItems, (st, sym) => sym === '早'), 10, false);
+                const rowEntries = flItems.map((it, idx) => {
+                    const r = appendStaffRow(it.staff, it.row, idx);
+                    const factor = it.staff.isZeroCount ? 0 : (it.staff.isHalf ? 0.5 : 1.0);
+                    return { r, factor };
+                });
+                const flRows = rowEntries.map(e => e.r);
+                const rWork = appendNumericSummaryRow(
+                    `${fl.label} 出勤人数`,
+                    calcGroupDailyCount(flItems, (st, sym) => isWorkSymbol(sym)),
+                    9, true, (col) => buildColWorkCountFormula(col, flRows, true)
+                );
+                const rReal = appendNumericSummaryRow(
+                    `${fl.label} 実数`,
+                    calcGroupDailyReal(flItems),
+                    9, false, (col) => buildColRealFormula(col, rowEntries)
+                );
+                const rEarly = appendNumericSummaryRow(
+                    `${fl.label} 早`,
+                    calcGroupDailyCount(flItems, (st, sym) => sym === '早'),
+                    10, false, (col) => buildColSymbolCountFormula(col, flRows, ['早'])
+                );
+                floorWorkRows.push(rWork);
+                floorRealRows.push(rReal);
+                floorEarlyRows.push(rEarly);
                 nextRow(); // 空行
             });
+            const bodyXml = sheet1;
+
+            // 上部サマリー（Row 2..7）を正確な行参照数式で生成
+            sheet1 = '';
+            curRow = 2;
+            appendDateHeaderRows('全階合計');
+            appendNumericSummaryRow('全階 出勤合計', calcGroupDailyCount(allStItems, (st, sym) => isWorkSymbol(sym)), 9, false, (col) => buildColSumRowRefsFormula(col, floorWorkRows));
+            appendNumericSummaryRow('全階 実数合計', calcGroupDailyReal(allStItems), 9, false, (col) => buildColSumRowRefsFormula(col, floorRealRows));
+            appendNumericSummaryRow('全階 早', calcGroupDailyCount(allStItems, (st, sym) => sym === '早'), 10, false, (col) => buildColSumRowRefsFormula(col, floorEarlyRows));
+            const summaryXml = sheet1;
+            sheet1 = headerXmlPrefix + summaryXml + bodyXml;
         } else if (isLife) {
-            // ★ 生活期テーブル用 Excel
-            appendDateHeaderRows('生活期');
-            const startDataRow = curRow;
-            validStaffIndices.forEach(s => appendStaffRow(staffList[s], grid[s] || []));
-            const endDataRow = curRow - 1;
-            const rWork = nextRow();
-            sheet1 += `\n    <row r="${rWork}" ht="24" customHeight="1"><c r="A${rWork}" s="9" t="inlineStr"><is><t>出勤人数合計</t></is></c>`;
-            for (let d = 0; d < numDays; d++) {
-                const col = toColLetter(2 + d);
-                sheet1 += `\n      <c r="${col}${rWork}" s="9"><f>${makeWorkCountFormulaXml(`${col}$${startDataRow}:${col}$${endDataRow}`)}</f><v>0</v></c>`;
+            // ★ 生活期テーブル用 Excel (ver.38.3): 上部全体集計(動的数式) → 管理・訪問・通所・クラーク(Cl1)の独立表＆直下集計(動的数式)
+            const jobOrderOfEx = (st) => {
+                const jt = (st.jobTitle || '').toUpperCase();
+                if (jt === 'PT') return 0;
+                if (jt === 'OT') return 1;
+                if (jt === 'ST') return 2;
+                if (st.lifeSection === '通所') return 3;
+                if (st.haSection) return 4;
+                if (st.lifeSection === 'Cl2') return 5;
+                return 6;
+            };
+            const lifeGroupsEx = [
+                { key: 'kanri', label: '管理', showH8: false, items: [] },
+                { key: 'houmon', label: '訪問', showH8: true, items: [] },
+                { key: 'tsusho', label: '通所', showH8: false, items: [] },
+                { key: 'cl1', label: 'クラーク', showH8: false, items: [] }
+            ];
+            const lifeOtherEx = [];
+            validStaffIndices.forEach(s => {
+                const st = staffList[s];
+                const it = { staff: st, row: grid[s] || [] };
+                const sec = st.lifeSection || '';
+                const isHa12 = (st.haSection === 'ハ1' || st.haSection === 'ハ2');
+                const isHa34 = (st.haSection === 'ハ3' || st.haSection === 'ハ4' || st.haSection === 'ハ南');
+                if (sec === '管理') lifeGroupsEx[0].items.push(it);
+                else if (sec === '訪問' || isHa12) lifeGroupsEx[1].items.push(it);
+                else if (sec === '通所' || sec === 'Cl2' || isHa34) lifeGroupsEx[2].items.push(it);
+                else if (sec === 'Cl1') lifeGroupsEx[3].items.push(it);
+                else lifeOtherEx.push(it);
+            });
+            lifeGroupsEx[1].items.sort((a, b) => jobOrderOfEx(a.staff) - jobOrderOfEx(b.staff));
+            lifeGroupsEx[2].items.sort((a, b) => jobOrderOfEx(a.staff) - jobOrderOfEx(b.staff));
+
+            const calcLifeFactor = (st) => {
+                const isHa = (st.haSection === 'ハ1' || st.haSection === 'ハ2' || st.haSection === 'ハ3' || st.haSection === 'ハ4' || st.haSection === 'ハ南');
+                return st.isZeroCount ? 0 : ((st.isHalf || isHa) ? 0.5 : 1.0);
+            };
+            const calcLifeGroupReal = (items) => {
+                const arr = new Array(numDays).fill(0);
+                items.forEach(({ staff, row }) => {
+                    const factor = calcLifeFactor(staff);
+                    for (let d = 0; d < numDays; d++) {
+                        const c = row ? row[d] : null;
+                        const sym = (c && typeof c === 'object') ? (c.symbol || '') : String(c || '');
+                        let w = 0;
+                        if (isWorkSymbol(sym) && sym !== '出' && sym !== '出張') w = 1.0;
+                        else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○' || sym === '〇/休' || sym === '休/〇' || sym === '〇/有' || sym === '有/〇') w = 0.5;
+                        arr[d] += w * factor;
+                    }
+                });
+                return arr.map(v => Number(v.toFixed(2)));
+            };
+
+            // 2パス生成: 上部サマリー(Row 2..8 + 空行Row 9 = 8行)の後、Row 10〜に各セクション表を生成
+            const headerXmlPrefix = sheet1;
+            sheet1 = '';
+            curRow = 10;
+            const lifeSummaryRefs = { houmonWork: 0, houmonReal: 0, houmonH8: 0, tsushoWork: 0, tsushoReal: 0 };
+
+            lifeGroupsEx.forEach(grp => {
+                if (grp.items.length === 0) return;
+                appendDateHeaderRows(grp.label);
+                const rowEntries = grp.items.map((it, idx) => ({
+                    r: appendStaffRow(it.staff, it.row, idx),
+                    factor: calcLifeFactor(it.staff)
+                }));
+                const grpRows = rowEntries.map(e => e.r);
+                const rWork = appendNumericSummaryRow(
+                    `${grp.label} 出勤人数`,
+                    calcGroupDailyCount(grp.items, (st, sym) => isWorkSymbol(sym) && sym !== '出' && sym !== '出張'),
+                    9, true, (col) => buildColWorkCountFormula(col, grpRows, false)
+                );
+                const rReal = appendNumericSummaryRow(
+                    `${grp.label} 実数`,
+                    calcLifeGroupReal(grp.items),
+                    9, false, (col) => buildColRealFormula(col, rowEntries)
+                );
+                let rH8 = 0;
+                if (grp.showH8) {
+                    rH8 = appendNumericSummaryRow(
+                        `${grp.label} 8時`,
+                        calcGroupDailyCount(grp.items, (st, sym) => sym === '8時'),
+                        13, false, (col) => buildColSymbolCountFormula(col, grpRows, ['8時'])
+                    );
+                }
+                if (grp.key === 'houmon') {
+                    lifeSummaryRefs.houmonWork = rWork;
+                    lifeSummaryRefs.houmonReal = rReal;
+                    lifeSummaryRefs.houmonH8 = rH8;
+                } else if (grp.key === 'tsusho') {
+                    lifeSummaryRefs.tsushoWork = rWork;
+                    lifeSummaryRefs.tsushoReal = rReal;
+                }
+                nextRow(); // 空行
+            });
+            if (lifeOtherEx.length > 0) {
+                appendDateHeaderRows('その他');
+                lifeOtherEx.forEach((it, idx) => appendStaffRow(it.staff, it.row, idx));
+                nextRow();
             }
-            sheet1 += `\n      <c r="${colWork}${rWork}" s="9"><f>SUM(${firstDayCol}${rWork}:${lastDayCol}${rWork})</f><v>0</v></c></row>`;
+            const bodyXml = sheet1;
+
+            sheet1 = '';
+            curRow = 2;
+            appendDateHeaderRows('全体集計');
+            appendNumericSummaryRow('訪問出勤人数合計', calcGroupDailyCount(lifeGroupsEx[1].items, (st, sym) => isWorkSymbol(sym) && sym !== '出' && sym !== '出張'), 9, false, (col) => buildColSumRowRefsFormula(col, [lifeSummaryRefs.houmonWork]));
+            appendNumericSummaryRow('訪問実数合計', calcLifeGroupReal(lifeGroupsEx[1].items), 9, false, (col) => buildColSumRowRefsFormula(col, [lifeSummaryRefs.houmonReal]));
+            appendNumericSummaryRow('通所出勤人数合計', calcGroupDailyCount(lifeGroupsEx[2].items, (st, sym) => isWorkSymbol(sym) && sym !== '出' && sym !== '出張'), 9, false, (col) => buildColSumRowRefsFormula(col, [lifeSummaryRefs.tsushoWork]));
+            appendNumericSummaryRow('通所実数合計', calcLifeGroupReal(lifeGroupsEx[2].items), 9, false, (col) => buildColSumRowRefsFormula(col, [lifeSummaryRefs.tsushoReal]));
+            appendNumericSummaryRow('訪問8時', calcGroupDailyCount(lifeGroupsEx[1].items, (st, sym) => sym === '8時'), 13, false, (col) => buildColSumRowRefsFormula(col, [lifeSummaryRefs.houmonH8]));
+            const summaryXml = sheet1;
+            sheet1 = headerXmlPrefix + summaryXml + bodyXml;
         } else {
-            // ★ 一般病棟（1階〜3階・南）用 Excel (ver.38.0 添付4準拠):
-            //   1. 最上部に全体集計（全体総数・PT総数・OT総数・ST総数・8時・早・遅・E・役職者・スケジューラー・専従）
+            // ★ 一般病棟（1階〜3階・南）用 Excel (ver.38.3 添付4準拠・全集計動的Excel数式完全連動):
+            //   1. 最上部に全体集計（全体総数・PT総数・OT総数・ST総数・ﾊｰﾌﾏﾝ実数・8時・早・遅・E・役職者・スケジューラー・専従）
             //   2. 係長（isSectionChief）は1人で独立した1つの表に分離
-            //   3. 各チーム・ST・ハーフマンごとに「日付・曜日ヘッダー → スタッフ行 → 合計行」の独立表を出力
+            //   3. 各チーム・ST・ハーフマンごとに「日付・曜日ヘッダー → スタッフ行 → 合計行(動的数式)」の独立表を出力
             const floorPrefix = currentFloor ? currentFloor.replace('F', '階') : '';
             const isSouthEx = (currentFloor === '南' || appConfig.deptId === 'south');
 
@@ -12352,22 +12553,6 @@ function renderMasterIntegrationView() {
             const stReal = calcGroupDailyReal(stLinkedItems);
             const haReal = calcGroupDailyReal(haLinkedItems, 0.5);
             const grandReal = new Array(numDays).fill(0).map((_, d) => Number((ptReal[d] + otReal[d] + stReal[d] + haReal[d]).toFixed(2)));
-
-            // 上部サマリーブロック
-            appendDateHeaderRows('全体集計');
-            appendNumericSummaryRow('全体総数', grandReal, 9, false);
-            appendNumericSummaryRow('PT総数', ptReal, 9, false);
-            appendNumericSummaryRow('OT総数', otReal, 9, false);
-            appendNumericSummaryRow('ST総数', stReal, 9, false);
-            if (haLinkedItems.length > 0) appendNumericSummaryRow('ﾊｰﾌﾏﾝ実数', haReal, 9, false);
-            appendNumericSummaryRow('8時', calcGroupDailyCount(poAllItems, (st, sym) => sym === '8時'), 13, false);
-            appendNumericSummaryRow('早', calcGroupDailyCount(allWithStHa, (st, sym) => sym === '早'), 10, false);
-            appendNumericSummaryRow('遅', calcGroupDailyCount(allWithStHa, (st, sym) => sym === '遅'), 11, false);
-            appendNumericSummaryRow('E', calcGroupDailyCount(allWithStHa, (st, sym) => sym === 'E'), 12, false);
-            appendNumericSummaryRow('役職者', calcGroupDailyCount(allWithStHa, (st, sym) => (st.isSectionChief || st.isChief || st.isSubChief) && isWorkSymbol(sym) && sym !== '出' && sym !== '出張'), 9, false);
-            appendNumericSummaryRow('スケジューラー', calcGroupDailyCount(poAllItems, (st, sym) => st.canSched && (sym === '○' || sym === '〇')), 9, false);
-            appendNumericSummaryRow('専従', calcGroupDailyCount(allWithStHa, (st, sym) => st.isFullTime && isWorkSymbol(sym) && sym !== '出' && sym !== '出張'), 9, false);
-            nextRow(); // 空行
 
             // 係長を1人独立表へ分離し、残りをチーム別にグルーピング
             const chiefs = poAllItems.filter(it => it.staff.isSectionChief);
@@ -12391,51 +12576,110 @@ function renderMasterIntegrationView() {
                 ];
 
             const usedSet = new Set();
-            // PT係長（いれば1人ずつ独立表）
             ptChiefs.forEach(c => {
-                tablesToRender.push({ label: `${floorPrefix}PT(管理)`, items: [c], forceFactor: null });
+                tablesToRender.push({ label: `${floorPrefix}PT(管理)`, items: [c], forceFactor: null, category: 'PT', isPO: true });
             });
-            // PT各チーム
             secDefs.filter(d => d.isPT).forEach(def => {
                 const items = nonChiefs.filter(it => {
                     const hit = def.aliases.includes((it.staff.section || '').trim());
                     if (hit) usedSet.add(it.s);
                     return hit;
                 });
-                if (items.length > 0) tablesToRender.push({ label: def.label, items, forceFactor: null });
+                if (items.length > 0) tablesToRender.push({ label: def.label, items, forceFactor: null, category: 'PT', isPO: true });
             });
-            // OT係長（いれば1人ずつ独立表：添付4の「3階OT(管理) 入野惇平」形式！）
             otChiefs.forEach(c => {
-                tablesToRender.push({ label: `${floorPrefix}OT(管理)`, items: [c], forceFactor: null });
+                tablesToRender.push({ label: `${floorPrefix}OT(管理)`, items: [c], forceFactor: null, category: 'OT', isPO: true });
             });
-            // OT各チーム
             secDefs.filter(d => !d.isPT).forEach(def => {
                 const items = nonChiefs.filter(it => {
                     const hit = def.aliases.includes((it.staff.section || '').trim());
                     if (hit) usedSet.add(it.s);
                     return hit;
                 });
-                if (items.length > 0) tablesToRender.push({ label: def.label, items, forceFactor: null });
+                if (items.length > 0) tablesToRender.push({ label: def.label, items, forceFactor: null, category: 'OT', isPO: true });
             });
-            // 未分類がいれば追加
             const restItems = nonChiefs.filter(it => !usedSet.has(it.s));
-            if (restItems.length > 0) tablesToRender.push({ label: `${floorPrefix}その他`, items: restItems, forceFactor: null });
+            if (restItems.length > 0) tablesToRender.push({ label: `${floorPrefix}その他`, items: restItems, forceFactor: null, category: 'OTHER', isPO: true });
 
-            // ST表
             if (stLinkedItems.length > 0) {
-                tablesToRender.push({ label: `${floorPrefix}ST`, items: stLinkedItems, forceFactor: null });
+                tablesToRender.push({ label: `${floorPrefix}ST`, items: stLinkedItems, forceFactor: null, category: 'ST', isPO: false });
             }
-            // ハーフマン表
             if (haLinkedItems.length > 0) {
-                tablesToRender.push({ label: `${floorPrefix}応援ハーフマン`, items: haLinkedItems, forceFactor: 0.5 });
+                tablesToRender.push({ label: `${floorPrefix}応援ハーフマン`, items: haLinkedItems, forceFactor: 0.5, category: 'HA', isPO: false });
             }
+
+            // 2パス生成: 上部サマリー行数を先に確定
+            // Row 2..3: ヘッダー(2行), サマリー本体(11行 + ハーフマンあれば1行) + 空行1行
+            const hasHa = haLinkedItems.length > 0;
+            const summaryLineCount = 2 + 11 + (hasHa ? 1 : 0) + 1; // 14行 or 15行
+            const bodyStartRow = 2 + summaryLineCount; // Row 16 or Row 17
+
+            const headerXmlPrefix = sheet1;
+            sheet1 = '';
+            curRow = bodyStartRow;
+
+            const ptSumRows = [], otSumRows = [], stSumRows = [], haSumRows = [], otherSumRows = [];
+            const poRowsAll = [], poAndStRowsAll = [], roleRows = [], schedRows = [], fullTimeRows = [];
 
             tablesToRender.forEach(tbl => {
                 appendDateHeaderRows(tbl.label);
-                tbl.items.forEach((it, idx) => appendStaffRow(it.staff, it.row, idx));
-                appendNumericSummaryRow(`${tbl.label}合計`, calcGroupDailyReal(tbl.items, tbl.forceFactor), 9, true);
+                const rowEntries = tbl.items.map((it, idx) => {
+                    const r = appendStaffRow(it.staff, it.row, idx);
+                    const factor = (tbl.forceFactor !== null) ? tbl.forceFactor : (it.staff.isZeroCount ? 0 : (it.staff.isHalf ? 0.5 : 1.0));
+                    if (tbl.isPO) {
+                        poRowsAll.push(r);
+                        poAndStRowsAll.push(r);
+                        if (it.staff.canSched) schedRows.push(r);
+                    } else if (tbl.category === 'ST') {
+                        poAndStRowsAll.push(r);
+                    }
+                    if (tbl.isPO || tbl.category === 'ST') {
+                        if (it.staff.isSectionChief || it.staff.isChief || it.staff.isSubChief) roleRows.push(r);
+                        if (it.staff.isFullTime) fullTimeRows.push(r);
+                    }
+                    return { r, factor };
+                });
+                const rSum = appendNumericSummaryRow(
+                    `${tbl.label}合計`,
+                    calcGroupDailyReal(tbl.items, tbl.forceFactor),
+                    9, true, (col) => buildColRealFormula(col, rowEntries)
+                );
+                if (tbl.category === 'PT') ptSumRows.push(rSum);
+                else if (tbl.category === 'OT') otSumRows.push(rSum);
+                else if (tbl.category === 'ST') stSumRows.push(rSum);
+                else if (tbl.category === 'HA') haSumRows.push(rSum);
+                else otherSumRows.push(rSum);
                 nextRow(); // 空行
             });
+            const bodyXml = sheet1;
+
+            // パス2: 上部サマリーブロックを Row 2 から動的数式で生成
+            sheet1 = '';
+            curRow = 2;
+            appendDateHeaderRows('全体集計');
+            const rGrandRow = 4; // 全体総数
+            const rPtTotal = 5;  // PT総数
+            const rOtTotal = 6;  // OT総数
+            const rStTotal = 7;  // ST総数
+            const rHaTotal = hasHa ? 8 : 0; // ﾊｰﾌﾏﾝ実数
+            const grandRefRows = [rPtTotal, rOtTotal, rStTotal];
+            if (hasHa) grandRefRows.push(rHaTotal);
+            if (otherSumRows.length > 0) otherSumRows.forEach(rr => grandRefRows.push(rr));
+
+            appendNumericSummaryRow('全体総数', grandReal, 9, false, (col) => buildColSumRowRefsFormula(col, grandRefRows));
+            appendNumericSummaryRow('PT総数', ptReal, 9, false, (col) => buildColSumRowRefsFormula(col, ptSumRows));
+            appendNumericSummaryRow('OT総数', otReal, 9, false, (col) => buildColSumRowRefsFormula(col, otSumRows));
+            appendNumericSummaryRow('ST総数', stReal, 9, false, (col) => buildColSumRowRefsFormula(col, stSumRows));
+            if (hasHa) appendNumericSummaryRow('ﾊｰﾌﾏﾝ実数', haReal, 9, false, (col) => buildColSumRowRefsFormula(col, haSumRows));
+            appendNumericSummaryRow('8時', calcGroupDailyCount(poAllItems, (st, sym) => sym === '8時'), 13, false, (col) => buildColSymbolCountFormula(col, poRowsAll, ['8時']));
+            appendNumericSummaryRow('早', calcGroupDailyCount(allWithStHa, (st, sym) => sym === '早'), 10, false, (col) => buildColSymbolCountFormula(col, poAndStRowsAll, ['早']));
+            appendNumericSummaryRow('遅', calcGroupDailyCount(allWithStHa, (st, sym) => sym === '遅'), 11, false, (col) => buildColSymbolCountFormula(col, poAndStRowsAll, ['遅']));
+            appendNumericSummaryRow('E', calcGroupDailyCount(allWithStHa, (st, sym) => sym === 'E'), 12, false, (col) => buildColSymbolCountFormula(col, poAndStRowsAll, ['E']));
+            appendNumericSummaryRow('役職者', calcGroupDailyCount(allWithStHa, (st, sym) => (st.isSectionChief || st.isChief || st.isSubChief) && isWorkSymbol(sym) && sym !== '出' && sym !== '出張'), 9, false, (col) => buildColWorkCountFormula(col, roleRows, false));
+            appendNumericSummaryRow('スケジューラー', calcGroupDailyCount(poAllItems, (st, sym) => st.canSched && (sym === '○' || sym === '〇')), 9, false, (col) => buildColSymbolCountFormula(col, schedRows, ['○', '〇']));
+            appendNumericSummaryRow('専従', calcGroupDailyCount(allWithStHa, (st, sym) => st.isFullTime && isWorkSymbol(sym) && sym !== '出' && sym !== '出張'), 9, false, (col) => buildColWorkCountFormula(col, fullTimeRows, false));
+            const summaryXml = sheet1;
+            sheet1 = headerXmlPrefix + summaryXml + bodyXml;
         }
 
         sheet1 += `\n  </sheetData>
