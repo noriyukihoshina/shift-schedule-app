@@ -685,6 +685,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     let dayOffsets = new Array(NUM_DAYS).fill(0); // 日別出勤増減枠（STは全日0、通常POは初期化時に土日祝日-2を適用）
+    let dayOffsetReasons = new Array(NUM_DAYS).fill(''); // ★ ver.39.0: 「①補正設定」ページの日別補正理由メモ
 
     // ★ Web Audio API による心地よい短い「ポン♪」通知音の再生
     function playNotificationSound() {
@@ -1378,6 +1379,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     : null,
                 activeTab: activeTab,
                 dayOffsets: [...dayOffsets],
+                dayOffsetReasons: [...dayOffsetReasons],
                 sectionTeamLeveledRev45: true,
                 updatedAt: new Date().toISOString()
             };
@@ -1534,8 +1536,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 dayOffsets = [...defaultOffsets];
             }
 
-            // 4. 入力テーブル描画
+            // 2.6 日別補正理由メモ（dayOffsetReasons）の復元 (ver.39.0)
+            if (Array.isArray(data.dayOffsetReasons)) {
+                dayOffsetReasons = data.dayOffsetReasons.slice(0, NUM_DAYS).map(v => String(v || ''));
+                while (dayOffsetReasons.length < NUM_DAYS) dayOffsetReasons.push('');
+            } else {
+                dayOffsetReasons = new Array(NUM_DAYS).fill('');
+            }
+
+            // 4. 入力テーブル描画 & 補正設定テーブル描画
             renderInputTable();
+            if (typeof renderOffsetTab === 'function') renderOffsetTab();
 
             // 5. 出力テーブル復元
             if (data.outputGrid && Array.isArray(data.outputGrid)) {
@@ -1544,6 +1555,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     standardHolidays: stdVal,
                     dates: term.dates,
                     dayOffsets: [...dayOffsets],
+                dayOffsetReasons: [...dayOffsetReasons],
                     isST: isST,
                     isSouth: isSouth,
                     isLife: isLife,
@@ -1613,6 +1625,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             standardHolidays: stdVal,
                             dates: term.dates,
                             dayOffsets: [...dayOffsets],
+                dayOffsetReasons: [...dayOffsetReasons],
                             isST: isST,
                             isSouth: isSouth,
                             isLife: isLife,
@@ -2071,6 +2084,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         dayOffsets = createDefaultDayOffsets(term.dates);
+        dayOffsetReasons = new Array(NUM_DAYS).fill('');
 
         // ★ 直前タームが存在すれば、その最終7日間の勤務実績を自動連携！
         const prevTerm = findPreviousTerm(newStartDate);
@@ -2079,6 +2093,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         renderInputTable();
+        if (typeof renderOffsetTab === 'function') renderOffsetTab();
         clearOutputTables();
         switchTab('inputTab');
 
@@ -3699,7 +3714,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ).forEach(cell => {
             cell.classList.remove('conflict-highlight');
             cell.removeAttribute('data-conflict-reason');
-            if (cell.dataset.stat || cell.dataset.footerStat) {
+            if (cell.dataset.stat || cell.dataset.footerStat || (cell.title && cell.title.includes('⚠️'))) {
                 cell.removeAttribute('title');
             }
         });
@@ -4213,8 +4228,14 @@ document.addEventListener('DOMContentLoaded', () => {
             // ★ インラインスタイルが存在していても確実に強制表示/非表示を同期切り替え！
             panel.style.display = isActive ? 'block' : 'none';
         });
+        if (tabId === 'offsetTab' && typeof renderOffsetTab === 'function') {
+            renderOffsetTab();
+        }
         if (isMaster && (tabId === 'checkTab' || tabId === 'statsTab')) {
             renderMasterIntegrationView();
+        }
+        if (tabId === 'statsTab' && typeof renderCustomStatsDashboard === 'function') {
+            renderCustomStatsDashboard(lastSolveResult ? lastSolveResult.stats : null);
         }
         if (isLife && tabId === 'checkTab') {
             // 生活期は基本勤務表がそのまま完成版のため、checkTableに自動同期描画！
@@ -4855,10 +4876,13 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    const viewRefStatusBtn = document.getElementById('viewRefStatusBtn');
-    if (viewRefStatusBtn) {
-        viewRefStatusBtn.addEventListener('click', openRefreshStatusModal);
-    }
+    // ★ ver.39.0: 全タブ（①補正設定〜⑤集計データ・マスター含む）の「📊 リフ消化一覧」ボタンへイベント一括バインド
+    document.querySelectorAll('.js-view-ref-status-btn, #viewRefStatusBtn').forEach(btn => {
+        if (!btn.dataset.refBound) {
+            btn.dataset.refBound = '1';
+            btn.addEventListener('click', openRefreshStatusModal);
+        }
+    });
 
     const closeRefreshResultModalBtn = document.getElementById('closeRefreshResultModalBtn');
     if (closeRefreshResultModalBtn) {
@@ -4957,6 +4981,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         standardHolidays: stdHolidayVal,
                         dates: term.dates,
                         dayOffsets: [...dayOffsets],
+                dayOffsetReasons: [...dayOffsetReasons],
                         isST: isST,
                         isSouth: isSouth,
                         isLife: isLife,
@@ -5024,6 +5049,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                         standardHolidays: stdHolidayVal,
                                         dates: term.dates,
                                         dayOffsets: [...dayOffsets],
+                dayOffsetReasons: [...dayOffsetReasons],
                                         isST: isST,
                                         isSouth: isSouth,
                                         isLife: isLife,
@@ -5133,6 +5159,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         standardHolidays: stdHolidayVal,
                         dates: getTermInfo().dates,
                         dayOffsets: [...dayOffsets],
+                dayOffsetReasons: [...dayOffsetReasons],
                         isST: isST,
                         isSouth: isSouth,
                         isLife: isLife,
@@ -9286,6 +9313,7 @@ function renderMasterIntegrationView() {
         };
 
         renderStatsDashboard(masterStats);
+        if (typeof renderOffsetTab === 'function') renderOffsetTab();
         updateUndoRedoUI();
 
         // ★ ユーザー指示: マスターテーブル最新確定最終7日データを自動集約・保存
@@ -9584,7 +9612,585 @@ function renderMasterIntegrationView() {
         }
     }
 
+    // =========================================================================
+    // ★ ver.39.0: 「①補正設定 / 補正確認（マスター）」ページ描画・連動ロジック
+    // =========================================================================
+    function renderOffsetTab() {
+        const thead = document.getElementById('offsetTableHead');
+        const tbody = document.getElementById('offsetTableBody');
+        if (!thead || !tbody) return;
+
+        const term = getTermInfo();
+        const dates = term.dates || [];
+        const activeTermDate = (isMaster && document.getElementById('masterTermSelect')?.value)
+            || document.getElementById('termStartDate')?.value
+            || currentWorkingStartDate
+            || (dates[0] ? dates[0].dateStr : '2026-04-01');
+        const badge = document.getElementById('offsetTermBadge');
+        if (badge) {
+            badge.textContent = `対象期間: ${term.first.m}/${term.first.day}〜${term.last.m}/${term.last.day}（${NUM_DAYS}日間）`;
+        }
+
+        if (isMaster) {
+            // ★ マスターテーブル「補正確認」: 全6テーブルの補正値＆補正理由を一覧表示
+            const masterFloors = [
+                { id: '1f', label: '1階', bg: '#eff6ff', color: '#1d4ed8' },
+                { id: '2f', label: '2階', bg: '#fff7ed', color: '#c2410c' },
+                { id: '3f', label: '3階', bg: '#f0fdf4', color: '#15803d' },
+                { id: 'south', label: '南', bg: '#faf5ff', color: '#7e22ce' },
+                { id: 'st', label: 'ST', bg: '#fdf2f8', color: '#be185d' },
+                { id: 'life', label: '生活期', bg: '#f0fdfa', color: '#0f766e' }
+            ];
+
+            let h = `<tr>
+                <th class="sticky-col-1 border-thick-right" style="min-width:72px; background:#e2e8f0; color:#0f172a;">フロア</th>
+                <th class="sticky-col-2 border-thick-right" style="min-width:68px; background:#e2e8f0; color:#0f172a;">項目</th>`;
+            for (let d = 0; d < NUM_DAYS; d++) {
+                const di = dates[d];
+                const isSat = di && di.wIdx === 5;
+                const isSunHol = di && (di.wIdx === 6 || di.isHoliday);
+                const cCls = isSat ? 'col-sat' : (isSunHol ? 'col-sun' : '');
+                const thickCls = getDayBorderClass(d);
+                h += `<th class="offset-day-col ${cCls} ${thickCls}" style="text-align:center;">
+                    <div style="font-weight:800; font-size:0.86rem;">${di ? di.label : (d + 1)}</div>
+                    <div style="font-size:0.75rem; font-weight:700;">${di ? di.weekday : ''}${di && di.isHoliday ? ' (祝)' : ''}</div>
+                </th>`;
+            }
+            h += `</tr>`;
+            thead.innerHTML = h;
+
+            let b = '';
+            const defaultWardOffsets = createDefaultDayOffsets(dates);
+            masterFloors.forEach(fl => {
+                let flData = null;
+                try {
+                    const raw = localStorage.getItem(`shift_schedule_${fl.id}_term_${activeTermDate}`);
+                    if (raw) flData = JSON.parse(raw);
+                } catch (e) {}
+
+                const isZeroDefault = (fl.id === 'st' || fl.id === 'life');
+                const offsets = (flData && Array.isArray(flData.dayOffsets) && flData.dayOffsets.length >= NUM_DAYS)
+                    ? flData.dayOffsets
+                    : (isZeroDefault ? new Array(NUM_DAYS).fill(0) : defaultWardOffsets);
+                const reasons = (flData && Array.isArray(flData.dayOffsetReasons))
+                    ? flData.dayOffsetReasons
+                    : new Array(NUM_DAYS).fill('');
+
+                // 1行目: 補正値
+                b += `<tr>
+                    <td class="sticky-col-1 border-thick-right" rowspan="2" style="background:${fl.bg}; color:${fl.color}; font-weight:800; text-align:center; vertical-align:middle; border-bottom:3px solid #334155 !important;">${fl.label}</td>
+                    <td class="sticky-col-2 border-thick-right" style="background:#f8fafc; font-weight:700; font-size:0.78rem; color:#334155;">補正値</td>`;
+                for (let d = 0; d < NUM_DAYS; d++) {
+                    const val = offsets[d] || 0;
+                    const txt = val > 0 ? `+${val}` : (val < 0 ? `${val}` : '±0');
+                    const styleVal = val > 0
+                        ? 'color:#1d4ed8; background:#dbeafe; font-weight:800;'
+                        : (val < 0 ? 'color:#b91c1c; background:#fee2e2; font-weight:800;' : 'color:#64748b; background:#ffffff;');
+                    b += `<td class="offset-day-col ${getDayBorderClass(d)}" style="text-align:center; ${styleVal}">${txt}</td>`;
+                }
+                b += `</tr>`;
+
+                // 2行目: 補正理由（ホバーで全文確認）
+                b += `<tr>
+                    <td class="sticky-col-2 border-thick-right" style="background:#f8fafc; font-weight:700; font-size:0.78rem; color:#334155; border-bottom:3px solid #334155 !important;">補正理由</td>`;
+                for (let d = 0; d < NUM_DAYS; d++) {
+                    const rText = String(reasons[d] || '').trim();
+                    const escaped = escapeHtmlText(rText);
+                    const cellBg = rText ? 'background:#fefce8;' : 'background:#ffffff;';
+                    const tooltip = rText ? `【${fl.label} ${dates[d] ? dates[d].label : ''} 補正理由】\n${rText}` : '（記載なし）';
+                    b += `<td class="offset-day-col master-offset-reason-cell ${getDayBorderClass(d)}" title="${escapeHtmlText(tooltip)}" style="${cellBg} border-bottom:3px solid #334155 !important;">${escaped || '<span style="color:#cbd5e1;">-</span>'}</td>`;
+                }
+                b += `</tr>`;
+            });
+            tbody.innerHTML = b;
+            return;
+        }
+
+        // ★ 各病棟・ST・生活期「①補正設定」: 日付＋(- ±0 +)＋補正理由入力欄
+        let h = `<tr>
+            <th colspan="${NUM_DAYS}" style="background:#f1f5f9; color:#0f172a; font-size:0.9rem; font-weight:800; padding:8px; text-align:center; border-bottom:2px solid #94a3b8;">
+                当ターム（${term.first.m}/${term.first.day}〜${term.last.m}/${term.last.day}勤務表）補正設定・理由記入欄
+            </th>
+        </tr>
+        <tr>`;
+        for (let d = 0; d < NUM_DAYS; d++) {
+            const di = dates[d];
+            const isSat = di && di.wIdx === 5;
+            const isSunHol = di && (di.wIdx === 6 || di.isHoliday);
+            const cCls = isSat ? 'col-sat' : (isSunHol ? 'col-sun' : '');
+            const thickCls = getDayBorderClass(d);
+            const val = dayOffsets[d] || 0;
+            const valStr = val > 0 ? `+${val}` : (val < 0 ? `${val}` : '±0');
+            const valCls = val > 0 ? 'offset-pos' : (val < 0 ? 'offset-neg' : '');
+            h += `<th class="offset-day-col ${cCls} ${thickCls}" style="text-align:center; border-bottom:2px solid #475569;">
+                <div style="font-weight:800; font-size:0.88rem;">${di ? di.label : (d + 1)}</div>
+                <div style="font-size:0.76rem; font-weight:700; margin-bottom:4px;">${di ? di.weekday : ''}${di && di.isHoliday ? ' (祝)' : ''}</div>
+                <div class="day-offset-ctrl" data-d="${d}" style="justify-content:center;">
+                    <button type="button" class="day-offset-btn offset-minus-btn" data-d="${d}" data-delta="-1" title="この日の出勤目標を1名減らす">-</button>
+                    <span class="day-offset-val ${valCls}">${valStr}</span>
+                    <button type="button" class="day-offset-btn offset-plus-btn" data-d="${d}" data-delta="1" title="この日の出勤目標を1名増やす">+</button>
+                </div>
+            </th>`;
+        }
+        h += `</tr>`;
+        thead.innerHTML = h;
+
+        let b = `<tr>`;
+        for (let d = 0; d < NUM_DAYS; d++) {
+            const reason = String(dayOffsetReasons[d] || '');
+            const thickCls = getDayBorderClass(d);
+            const tooltip = reason.trim()
+                ? `【${dates[d] ? dates[d].label : ''} 補正理由】\n${reason}`
+                : '補正の理由（行事・会議・勉強会など）を入力してください';
+            b += `<td class="offset-day-col ${thickCls}" style="background:#ffffff;">
+                <textarea class="offset-reason-input" data-d="${d}" placeholder="補正理由..." title="${escapeHtmlText(tooltip)}">${escapeHtmlText(reason)}</textarea>
+            </td>`;
+        }
+        b += `</tr>`;
+        tbody.innerHTML = b;
+
+        // 補正値(-/+)クリックイベント
+        thead.querySelectorAll('.day-offset-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const d = parseInt(btn.dataset.d, 10);
+                const delta = parseInt(btn.dataset.delta, 10);
+                if (isNaN(d) || isNaN(delta)) return;
+                pushHistory();
+                dayOffsets[d] = (dayOffsets[d] || 0) + delta;
+                if (lastScheduler) lastScheduler.dayOffsets = [...dayOffsets];
+                updateDayOffsetDisplay();
+                saveCurrentTermToStorage();
+            });
+        });
+
+        // 補正理由入力イベント（ホバー全文リアルタイム更新＋永続保存）
+        tbody.querySelectorAll('.offset-reason-input').forEach(ta => {
+            const d = parseInt(ta.dataset.d, 10);
+            ta.addEventListener('input', () => {
+                dayOffsetReasons[d] = ta.value;
+                const trimmed = ta.value.trim();
+                ta.title = trimmed
+                    ? `【${dates[d] ? dates[d].label : ''} 補正理由】\n${trimmed}`
+                    : '補正の理由（行事・会議・勉強会など）を入力してください';
+            });
+            ta.addEventListener('change', () => {
+                dayOffsetReasons[d] = ta.value;
+                saveCurrentTermToStorage();
+            });
+            ta.addEventListener('blur', () => {
+                dayOffsetReasons[d] = ta.value;
+                saveCurrentTermToStorage();
+            });
+        });
+    }
+
+    // =========================================================================
+    // ★ ver.39.0: マスターテーブル＆1〜3階・南「集計データ」全面刷新
+    // =========================================================================
+    function renderCustomStatsDashboard(stats) {
+        const root = document.getElementById('customStatsDashboardRoot');
+        if (!root) return;
+
+        // ST・生活期は従来の .stats-grid を維持
+        if (isST || isLife) {
+            root.innerHTML = '';
+            const oldGrid = document.querySelector('#statsTab .stats-grid');
+            if (oldGrid) oldGrid.style.display = '';
+            return;
+        }
+
+        const oldGrid = document.querySelector('#statsTab .stats-grid');
+        if (oldGrid) oldGrid.style.display = 'none';
+
+        const term = getTermInfo();
+        const dates = term.dates || [];
+        const activeTermDate = (isMaster && document.getElementById('masterTermSelect')?.value)
+            || document.getElementById('termStartDate')?.value
+            || currentWorkingStartDate
+            || (dates[0] ? dates[0].dateStr : '2026-04-01');
+
+        const fmt1 = (n) => Number((n || 0).toFixed(1));
+        const calcRange = (arr) => {
+            if (!arr || arr.length === 0) return { min: 0, max: 0, diff: 0, avg: 0 };
+            const min = Math.min(...arr);
+            const max = Math.max(...arr);
+            const avg = arr.reduce((a, b) => a + b, 0) / arr.length;
+            return { min: fmt1(min), max: fmt1(max), diff: fmt1(max - min), avg: fmt1(avg) };
+        };
+
+        // 任意のフロア（1f/2f/3f/south）の保存データ＋ST/ハーフマン連携から日別集計を算出するヘルパー
+        const computeWardMetrics = (deptId, floorKey, floorLabel, useCurrentInMemory = false) => {
+            let stf = [];
+            let grd = null;
+            if (useCurrentInMemory) {
+                stf = staffList || [];
+                grd = (lastSolveResult && lastSolveResult.grid) ? lastSolveResult.grid : (lastScheduler ? lastScheduler.grid : null);
+            } else {
+                try {
+                    const raw = localStorage.getItem(`shift_schedule_${deptId}_term_${activeTermDate}`);
+                    if (raw) {
+                        const dObj = JSON.parse(raw);
+                        stf = dObj.staffList || [];
+                        grd = dObj.outputGrid || null;
+                    }
+                } catch (e) {}
+            }
+
+            // ST連携データ（該当階）
+            let stStf = [], stGrd = null;
+            try {
+                const rawSt = localStorage.getItem(`shift_schedule_st_term_${activeTermDate}`);
+                if (rawSt) {
+                    const stObj = JSON.parse(rawSt);
+                    const allSt = stObj.staffList || [];
+                    const allStG = stObj.outputGrid || [];
+                    allSt.forEach((s, idx) => {
+                        if (!s.isUnused && s.floor && (s.floor === floorKey || s.floor.includes(floorKey))) {
+                            stStf.push(s);
+                            stGrd = stGrd || [];
+                            stGrd.push(allStG[idx] || []);
+                        }
+                    });
+                }
+            } catch (e) {}
+
+            // ハーフマン連携データ（該当階）
+            let haStf = [], haGrd = null;
+            const haKey = floorKey === '1F' ? 'ハ1' : (floorKey === '2F' ? 'ハ2' : (floorKey === '3F' ? 'ハ3' : (floorKey === '南' ? 'ハ南' : '')));
+            try {
+                const rawLife = localStorage.getItem(`shift_schedule_life_term_${activeTermDate}`);
+                if (rawLife && haKey) {
+                    const lObj = JSON.parse(rawLife);
+                    const allL = lObj.staffList || [];
+                    const allLG = lObj.outputGrid || [];
+                    allL.forEach((s, idx) => {
+                        if (!s.isUnused && (s.haSection === haKey || (floorKey === '南' && s.haSection === 'ハ4'))) {
+                            haStf.push(s);
+                            haGrd = haGrd || [];
+                            haGrd.push(allLG[idx] || []);
+                        }
+                    });
+                }
+            } catch (e) {}
+
+            const dailyWork = new Array(NUM_DAYS).fill(0);
+            const dailyReal = new Array(NUM_DAYS).fill(0);
+            const dailyEarly = new Array(NUM_DAYS).fill(0);
+            const dailyLate = new Array(NUM_DAYS).fill(0);
+            const dailyEve = new Array(NUM_DAYS).fill(0);
+            const dailyH8 = new Array(NUM_DAYS).fill(0);
+            let paidCount = 0;
+            let refCount = 0;
+
+            const getSymFromCell = (c) => (c && typeof c === 'object') ? (c.symbol || '') : String(c || '');
+
+            if (grd && Array.isArray(grd)) {
+                stf.forEach((s, sIdx) => {
+                    if (!s || s.isUnused) return;
+                    const row = grd[sIdx] || [];
+                    const factor = s.isZeroCount ? 0 : (s.isHalf ? 0.5 : 1.0);
+                    for (let d = 0; d < NUM_DAYS; d++) {
+                        const sym = getSymFromCell(row[d]);
+                        if (sym === '有' || sym === '特') paidCount += 1.0;
+                        else if (sym === '○/有' || sym === '有/○' || sym === '〇/有' || sym === '有/〇') paidCount += 0.5;
+                        if (isRefreshHolidaySymbol(sym)) refCount += 1;
+
+                        let w = 0;
+                        if (isWorkSymbol(sym) && sym !== '出' && sym !== '出張') w = 1.0;
+                        else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○' || sym === '〇/休' || sym === '休/〇' || sym === '〇/有' || sym === '有/〇') w = 0.5;
+                        if (w > 0) {
+                            dailyWork[d] += w;
+                            dailyReal[d] += w * factor;
+                        }
+                        if (sym === '早') dailyEarly[d]++;
+                        if (sym === '遅') dailyLate[d]++;
+                        if (sym === 'E') dailyEve[d]++;
+                        if (sym === '8時') dailyH8[d]++;
+                    }
+                });
+            }
+
+            if (stGrd) {
+                stStf.forEach((s, idx) => {
+                    const row = stGrd[idx] || [];
+                    const factor = s.isZeroCount ? 0 : (s.isHalf ? 0.5 : 1.0);
+                    for (let d = 0; d < NUM_DAYS; d++) {
+                        const sym = getSymFromCell(row[d]);
+                        let w = 0;
+                        if (isWorkSymbol(sym) && sym !== '出' && sym !== '出張') w = 1.0;
+                        else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○' || sym === '〇/休' || sym === '休/〇' || sym === '〇/有' || sym === '有/〇') w = 0.5;
+                        if (w > 0) {
+                            dailyWork[d] += w;
+                            dailyReal[d] += w * factor;
+                        }
+                        if (sym === '早') dailyEarly[d]++;
+                        if (sym === '遅') dailyLate[d]++;
+                        if (sym === 'E') dailyEve[d]++;
+                    }
+                });
+            }
+
+            if (haGrd) {
+                haStf.forEach((s, idx) => {
+                    const row = haGrd[idx] || [];
+                    for (let d = 0; d < NUM_DAYS; d++) {
+                        const sym = getSymFromCell(row[d]);
+                        let w = 0;
+                        if (isWorkSymbol(sym) && sym !== '出' && sym !== '出張') w = 1.0;
+                        else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○' || sym === '〇/休' || sym === '休/〇' || sym === '〇/有' || sym === '有/〇') w = 0.5;
+                        if (w > 0) {
+                            dailyWork[d] += w;
+                            dailyReal[d] += w * 0.5;
+                        }
+                    }
+                });
+            }
+
+            // 特殊勤務・8時の過不足チェック（作成済みデータがある場合のみ）
+            const shortages = [];
+            const hasGrid = !!(grd && Array.isArray(grd) && grd.length > 0);
+            if (hasGrid) {
+                const needLate = (floorKey === '2F') ? 2 : 1; // 2Fは遅2、他は遅1（既存基準準拠）
+                for (let d = 0; d < NUM_DAYS; d++) {
+                    const dLabel = dates[d] ? dates[d].label : `${d + 1}日目`;
+                    const checkSpec = (actual, need, name) => {
+                        if (actual < need) shortages.push(`${floorLabel}${dLabel}${name}が不足（${actual}/${need}）`);
+                        else if (actual > need) shortages.push(`${floorLabel}${dLabel}${name}が過剰（${actual}/${need}）`);
+                    };
+                    checkSpec(dailyEarly[d], 3, '早');
+                    checkSpec(dailyLate[d], needLate, '遅');
+                    checkSpec(dailyEve[d], 2, 'E');
+                    checkSpec(dailyH8[d], 1, '8時');
+                }
+            }
+
+            return {
+                floorLabel, hasGrid,
+                dailyWork: dailyWork.map(fmt1),
+                dailyReal: dailyReal.map(fmt1),
+                paidCount: fmt1(paidCount),
+                refCount,
+                shortages
+            };
+        };
+
+        if (isMaster) {
+            // ★ マスターテーブル「集計データ」: 1行目=病棟(1F〜南), 2行目=生活期(訪問・通所)
+            const wards = [
+                computeWardMetrics('1f', '1F', '1階', false),
+                computeWardMetrics('2f', '2F', '2階', false),
+                computeWardMetrics('3f', '3F', '3階', false),
+                computeWardMetrics('south', '南', '南', false)
+            ];
+
+            const sumDailyWork = new Array(NUM_DAYS).fill(0);
+            const sumDailyReal = new Array(NUM_DAYS).fill(0);
+            for (let d = 0; d < NUM_DAYS; d++) {
+                wards.forEach(w => {
+                    sumDailyWork[d] += w.dailyWork[d];
+                    sumDailyReal[d] += w.dailyReal[d];
+                });
+            }
+
+            const wdWork = [], wdReal = [], holWork = [], holReal = [];
+            for (let d = 0; d < NUM_DAYS; d++) {
+                const di = dates[d];
+                const isHol = di && (di.wIdx === 5 || di.wIdx === 6 || di.isHoliday);
+                if (isHol) { holWork.push(sumDailyWork[d]); holReal.push(sumDailyReal[d]); }
+                else { wdWork.push(sumDailyWork[d]); wdReal.push(sumDailyReal[d]); }
+            }
+
+            const wdW = calcRange(wdWork), wdR = calcRange(wdReal);
+            const hlW = calcRange(holWork), hlR = calcRange(holReal);
+            const allW = calcRange(sumDailyWork), allR = calcRange(sumDailyReal);
+            const totalPaid = fmt1(wards.reduce((a, w) => a + w.paidCount, 0));
+            const totalRef = wards.reduce((a, w) => a + w.refCount, 0);
+            const allShortages = wards.flatMap(w => w.shortages);
+
+            const perFloorPaidRefHtml = wards.map(w =>
+                `<div class="v39-stat-sub">・${w.floorLabel}: 有休 <strong>${w.paidCount}</strong>日 / リフ <strong>${w.refCount}</strong>日</div>`
+            ).join('');
+
+            const shortageHtml = allShortages.length > 0
+                ? `<div class="v39-shortage-list">${allShortages.map(s => `<div>• ${escapeHtmlText(s)}</div>`).join('')}</div>`
+                : `<div style="color:#047857; font-weight:700; font-size:0.84rem; padding:6px 0;">✅ 全フロア・全日程で過不足なし</div>`;
+
+            // 2行目: 生活期（訪問・通所）集計
+            const vWorkArr = new Array(NUM_DAYS).fill(0), vRealArr = new Array(NUM_DAYS).fill(0);
+            const tWorkArr = [], tRealArr = [];
+            let vPaid = 0, vRef = 0, tPaid = 0, tRef = 0;
+            try {
+                const rawLife = localStorage.getItem(`shift_schedule_life_term_${activeTermDate}`);
+                if (rawLife) {
+                    const lObj = JSON.parse(rawLife);
+                    const lStf = lObj.staffList || [];
+                    const lGrd = lObj.outputGrid || [];
+                    const tWorkDay = new Array(NUM_DAYS).fill(0);
+                    const tRealDay = new Array(NUM_DAYS).fill(0);
+                    lStf.forEach((st, sIdx) => {
+                        if (!st || st.isUnused) return;
+                        const sec = st.lifeSection || '';
+                        const isHa12 = (st.haSection === 'ハ1' || st.haSection === 'ハ2');
+                        const isHa34 = (st.haSection === 'ハ3' || st.haSection === 'ハ4' || st.haSection === 'ハ南');
+                        const isV = (sec === '訪問' || isHa12);
+                        const isT = (sec === '通所' || sec === 'Cl2' || isHa34);
+                        if (!isV && !isT) return;
+                        const factor = st.isZeroCount ? 0 : ((st.isHalf || isHa12 || isHa34) ? 0.5 : 1.0);
+                        const row = lGrd[sIdx] || [];
+                        for (let d = 0; d < NUM_DAYS; d++) {
+                            const c = row[d];
+                            const sym = (c && typeof c === 'object') ? (c.symbol || '') : String(c || '');
+                            let pAmt = 0;
+                            if (sym === '有' || sym === '特') pAmt = 1.0;
+                            else if (sym === '○/有' || sym === '有/○' || sym === '〇/有' || sym === '有/〇') pAmt = 0.5;
+                            const rAmt = isRefreshHolidaySymbol(sym) ? 1 : 0;
+                            if (isV) { vPaid += pAmt; vRef += rAmt; }
+                            if (isT) { tPaid += pAmt; tRef += rAmt; }
+
+                            let w = 0;
+                            if (isWorkSymbol(sym) && sym !== '出' && sym !== '出張') w = 1.0;
+                            else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○' || sym === '〇/休' || sym === '休/〇' || sym === '〇/有' || sym === '有/〇') w = 0.5;
+                            if (w > 0) {
+                                if (isV) { vWorkArr[d] += w; vRealArr[d] += w * factor; }
+                                if (isT) { tWorkDay[d] += w; tRealDay[d] += w * factor; }
+                            }
+                        }
+                    });
+                    for (let d = 0; d < NUM_DAYS; d++) {
+                        const di = dates[d];
+                        const isSun = di ? (di.wIdx === 6) : (d % 7 === 6);
+                        if (!isSun) {
+                            tWorkArr.push(tWorkDay[d]);
+                            tRealArr.push(tRealDay[d]);
+                        }
+                    }
+                }
+            } catch (e) {}
+
+            const vW = calcRange(vWorkArr), vR = calcRange(vRealArr);
+            const tW = calcRange(tWorkArr), tR = calcRange(tRealArr);
+
+            root.innerHTML = `
+                <div class="v39-stats-section-title">🏥 病棟（1階〜南 全フロア）</div>
+                <div class="v39-stats-row-5">
+                    <div class="v39-stat-card" style="border-top:4px solid #2563eb;">
+                        <div class="v39-stat-card-header">全フロア平日の出勤人数・実数</div>
+                        <div class="v39-stat-line">出勤人数: <span class="v39-stat-big">${wdW.min}〜${wdW.max}名</span> <span class="v39-stat-sub">(ブレ幅 ${wdW.diff})</span></div>
+                        <div class="v39-stat-line">合計実数: <span class="v39-stat-big">${wdR.min}〜${wdR.max}名</span> <span class="v39-stat-sub">(ブレ幅 ${wdR.diff})</span></div>
+                        <div class="v39-stat-sub">月〜金（国民の祝日を除く）</div>
+                    </div>
+                    <div class="v39-stat-card" style="border-top:4px solid #dc2626;">
+                        <div class="v39-stat-card-header">全フロア土日の出勤人数・実数</div>
+                        <div class="v39-stat-line">出勤人数: <span class="v39-stat-big">${hlW.min}〜${hlW.max}名</span> <span class="v39-stat-sub">(ブレ幅 ${hlW.diff})</span></div>
+                        <div class="v39-stat-line">合計実数: <span class="v39-stat-big">${hlR.min}〜${hlR.max}名</span> <span class="v39-stat-sub">(ブレ幅 ${hlR.diff})</span></div>
+                        <div class="v39-stat-sub">土曜日・日曜日・国民の祝日</div>
+                    </div>
+                    <div class="v39-stat-card" style="border-top:4px solid #f59e0b;">
+                        <div class="v39-stat-card-header">全フロア有休・リフ数</div>
+                        <div class="v39-stat-line">合計: 有休 <span class="v39-stat-big">${totalPaid}日</span> / リフ <span class="v39-stat-big">${totalRef}日</span></div>
+                        ${perFloorPaidRefHtml}
+                    </div>
+                    <div class="v39-stat-card" style="border-top:4px solid #64748b;">
+                        <div class="v39-stat-card-header">全フロアターム出勤人数・実数の平均</div>
+                        <div class="v39-stat-line">出勤人数平均: <span class="v39-stat-big">${allW.avg}名</span></div>
+                        <div class="v39-stat-line">実数合計平均: <span class="v39-stat-big">${allR.avg}名</span></div>
+                        <div class="v39-stat-sub">当ターム全${NUM_DAYS}日間の1日あたり平均</div>
+                    </div>
+                    <div class="v39-stat-card" style="border-top:4px solid #10b981;">
+                        <div class="v39-stat-card-header">特殊勤務の過不足（${allShortages.length}件）</div>
+                        ${shortageHtml}
+                    </div>
+                </div>
+
+                <div class="v39-stats-section-title life-title">🏡 生活期（訪問・通所）</div>
+                <div class="v39-stats-row-4">
+                    <div class="v39-stat-card" style="border-top:4px solid #0284c7;">
+                        <div class="v39-stat-card-header">訪問の出勤人数・実数</div>
+                        <div class="v39-stat-line">出勤人数: <span class="v39-stat-big">${vW.min}〜${vW.max}名</span> <span class="v39-stat-sub">(ブレ幅 ${vW.diff})</span></div>
+                        <div class="v39-stat-line">訪問実数: <span class="v39-stat-big">${vR.min}〜${vR.max}名</span> <span class="v39-stat-sub">(ブレ幅 ${vR.diff})</span></div>
+                    </div>
+                    <div class="v39-stat-card" style="border-top:4px solid #0ea5e9;">
+                        <div class="v39-stat-card-header">訪問の有休・リフ数</div>
+                        <div class="v39-stat-line">有休使用数: <span class="v39-stat-big">${fmt1(vPaid)}日</span></div>
+                        <div class="v39-stat-line">リフ使用数: <span class="v39-stat-big">${vRef}日</span></div>
+                    </div>
+                    <div class="v39-stat-card" style="border-top:4px solid #d97706;">
+                        <div class="v39-stat-card-header">通所の出勤人数・実数</div>
+                        <div class="v39-stat-line">出勤人数: <span class="v39-stat-big">${tW.min}〜${tW.max}名</span> <span class="v39-stat-sub">(ブレ幅 ${tW.diff})</span></div>
+                        <div class="v39-stat-line">通所実数: <span class="v39-stat-big">${tR.min}〜${tR.max}名</span> <span class="v39-stat-sub">(ブレ幅 ${tR.diff})</span></div>
+                        <div class="v39-stat-sub">稼働日（月〜土・日曜休館除く）</div>
+                    </div>
+                    <div class="v39-stat-card" style="border-top:4px solid #f59e0b;">
+                        <div class="v39-stat-card-header">通所の有休・リフ数</div>
+                        <div class="v39-stat-line">有休使用数: <span class="v39-stat-big">${fmt1(tPaid)}日</span></div>
+                        <div class="v39-stat-line">リフ使用数: <span class="v39-stat-big">${tRef}日</span></div>
+                    </div>
+                </div>
+            `;
+            return;
+        }
+
+        // ★ 1階〜南 単体病棟の「⑤集計データ」（マスターテーブル病棟1行目と同構成の単体版）
+        const floorLabel = currentFloor ? currentFloor.replace('F', '階') : (appConfig.deptName || '');
+        const wm = computeWardMetrics(appConfig.deptId || '1f', currentFloor || '1F', floorLabel, true);
+
+        const wdWork = [], wdReal = [], holWork = [], holReal = [];
+        for (let d = 0; d < NUM_DAYS; d++) {
+            const di = dates[d];
+            const isHol = di && (di.wIdx === 5 || di.wIdx === 6 || di.isHoliday);
+            if (isHol) { holWork.push(wm.dailyWork[d]); holReal.push(wm.dailyReal[d]); }
+            else { wdWork.push(wm.dailyWork[d]); wdReal.push(wm.dailyReal[d]); }
+        }
+        const wdW = calcRange(wdWork), wdR = calcRange(wdReal);
+        const hlW = calcRange(holWork), hlR = calcRange(holReal);
+        const allW = calcRange(wm.dailyWork), allR = calcRange(wm.dailyReal);
+
+        const shortageHtml = wm.shortages.length > 0
+            ? `<div class="v39-shortage-list">${wm.shortages.map(s => `<div>• ${escapeHtmlText(s)}</div>`).join('')}</div>`
+            : (wm.hasGrid
+                ? `<div style="color:#047857; font-weight:700; font-size:0.84rem; padding:6px 0;">✅ 全日程で過不足なし</div>`
+                : `<div class="v39-stat-sub">勤務表作成後に表示されます</div>`);
+
+        root.innerHTML = `
+            <div class="v39-stats-section-title">🏥 ${escapeHtmlText(floorLabel)} 集計データ</div>
+            <div class="v39-stats-row-5">
+                <div class="v39-stat-card" style="border-top:4px solid #2563eb;">
+                    <div class="v39-stat-card-header">平日の出勤人数・実数</div>
+                    <div class="v39-stat-line">出勤人数: <span class="v39-stat-big">${wdW.min}〜${wdW.max}名</span> <span class="v39-stat-sub">(ブレ幅 ${wdW.diff})</span></div>
+                    <div class="v39-stat-line">合計実数: <span class="v39-stat-big">${wdR.min}〜${wdR.max}名</span> <span class="v39-stat-sub">(ブレ幅 ${wdR.diff})</span></div>
+                    <div class="v39-stat-sub">月〜金（国民の祝日を除く）</div>
+                </div>
+                <div class="v39-stat-card" style="border-top:4px solid #dc2626;">
+                    <div class="v39-stat-card-header">土日の出勤人数・実数</div>
+                    <div class="v39-stat-line">出勤人数: <span class="v39-stat-big">${hlW.min}〜${hlW.max}名</span> <span class="v39-stat-sub">(ブレ幅 ${hlW.diff})</span></div>
+                    <div class="v39-stat-line">合計実数: <span class="v39-stat-big">${hlR.min}〜${hlR.max}名</span> <span class="v39-stat-sub">(ブレ幅 ${hlR.diff})</span></div>
+                    <div class="v39-stat-sub">土曜日・日曜日・国民の祝日</div>
+                </div>
+                <div class="v39-stat-card" style="border-top:4px solid #f59e0b;">
+                    <div class="v39-stat-card-header">有休・リフ数</div>
+                    <div class="v39-stat-line">有休使用数: <span class="v39-stat-big">${wm.paidCount}日</span></div>
+                    <div class="v39-stat-line">リフ使用数: <span class="v39-stat-big">${wm.refCount}日</span></div>
+                    <div class="v39-stat-sub">当タームの合計使用数</div>
+                </div>
+                <div class="v39-stat-card" style="border-top:4px solid #64748b;">
+                    <div class="v39-stat-card-header">ターム出勤人数・実数の平均</div>
+                    <div class="v39-stat-line">出勤人数平均: <span class="v39-stat-big">${allW.avg}名</span></div>
+                    <div class="v39-stat-line">実数合計平均: <span class="v39-stat-big">${allR.avg}名</span></div>
+                    <div class="v39-stat-sub">当ターム全${NUM_DAYS}日間の1日あたり平均</div>
+                </div>
+                <div class="v39-stat-card" style="border-top:4px solid #10b981;">
+                    <div class="v39-stat-card-header">特殊勤務の過不足（${wm.shortages.length}件）</div>
+                    ${shortageHtml}
+                </div>
+            </div>
+        `;
+    }
+
     function renderStatsDashboard(stats) {
+        if (typeof renderCustomStatsDashboard === 'function') {
+            renderCustomStatsDashboard(stats);
+        }
         if (!stats || !stats.daily || stats.daily.length === 0) {
             resetStatsDashboard();
             return;
@@ -10498,6 +11104,7 @@ function renderMasterIntegrationView() {
                     standardHolidays: stdVal,
                     dates: term.dates,
                     dayOffsets: [...dayOffsets],
+                dayOffsetReasons: [...dayOffsetReasons],
                     isST: isST,
                     isSouth: isSouth,
                     isLife: isLife,
@@ -11757,6 +12364,7 @@ function renderMasterIntegrationView() {
                     standardHolidays: stdHolidayVal,
                     dates: term.dates,
                     dayOffsets: [...dayOffsets],
+                dayOffsetReasons: [...dayOffsetReasons],
                     isST: isST,
                     isSouth: isSouth,
                     isLife: isLife,
@@ -11913,6 +12521,7 @@ function renderMasterIntegrationView() {
                     standardHolidays: stdVal,
                     dates: term.dates,
                     dayOffsets: [...dayOffsets],
+                dayOffsetReasons: [...dayOffsetReasons],
                     isST: isST,
                     isSouth: isSouth,
                     isLife: isLife,
@@ -12701,7 +13310,17 @@ function renderMasterIntegrationView() {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.setAttribute('href', url);
-        link.setAttribute('download', `${safeTitle.replace(/\s+/g, '')}.xlsx`);
+        // ★ ユーザー指示 (ver.39.0): スプレッドシート出力時はテーブル名をファイル名先頭に付与（例: 1階_4月1日～4月28日勤務表.xlsx）
+        const excelTablePrefix = isST
+            ? 'ST'
+            : (isLife
+                ? '生活期'
+                : (isMaster
+                    ? 'マスター'
+                    : (currentFloor ? currentFloor.replace('F', '階') : '')));
+        const baseCleanName = `${safeTitle.replace(/\s+/g, '')}.xlsx`;
+        const finalExcelFileName = excelTablePrefix ? `${excelTablePrefix}_${baseCleanName}` : baseCleanName;
+        link.setAttribute('download', finalExcelFileName);
         document.body.appendChild(link);
         link.click();
         setTimeout(() => {

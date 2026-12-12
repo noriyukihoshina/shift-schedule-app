@@ -1424,13 +1424,19 @@ class ShiftScheduler {
 
         const getPreOffDays = (s) => {
             const list = [];
+            const pDays = (this.staffList[s] && this.staffList[s].prevDays) ? this.staffList[s].prevDays : [];
+            const lastPrevSym = pDays.length > 0 ? (pDays[pDays.length - 1] || '') : '';
             for (let d = 0; d < this.numDays; d++) {
                 const cell = this.grid[s][d];
                 if (cell.isFixed) continue;
                 if (cell.symbol !== SYMBOLS.WORK && cell.symbol !== SYMBOLS.EARLY) continue;
-                if (d + 1 < this.numDays && isHolidaySymbol(this.grid[s][d + 1].symbol)) {
+                // ★ 要件 (ver.39.0): 1勤（前日も翌日も休日）には特殊勤務（早番）を一切振らない
+                const prevSym = (d === 0) ? lastPrevSym : this.grid[s][d - 1].symbol;
+                const nextSym = (d + 1 < this.numDays) ? this.grid[s][d + 1].symbol : '';
+                if (isHolidaySymbol(prevSym) && isHolidaySymbol(nextSym)) continue;
+                if (d + 1 < this.numDays && isHolidaySymbol(nextSym)) {
                     list.push(d);
-                } else if (d === this.numDays - 1) {
+                } else if (d === this.numDays - 1 && !isHolidaySymbol(prevSym)) {
                     list.push(d);
                 }
             }
@@ -7546,6 +7552,23 @@ function validateScheduleGrid(grid, staffList, options = {}) {
                         addConflict(s, d, `${curDateLabel}: 特殊勤務「${sym}」の翌日は原則休日が必要です`);
                         addConflict(s, d + 1, `${nextDateLabel}: 前日が「${sym}」のため原則休日にする必要があります`);
                     }
+                }
+            }
+        }
+
+        // B-2. 1勤（前後が休日）の特殊勤務禁止チェック（ver.39.0: 1勤は○・8時のみ許容、早・遅・E等はNG）
+        {
+            const pDaysB2 = staff.prevDays || [];
+            const lastPrevB2 = pDaysB2.length > 0 ? (pDaysB2[pDaysB2.length - 1] || '') : '';
+            for (let d = 0; d < numDays; d++) {
+                const sym = getSym(s, d);
+                if (!isRestrictedSpecial(sym)) continue;
+                const prevSym = (d === 0) ? lastPrevB2 : getSym(s, d - 1);
+                const nextSym = (d + 1 < numDays) ? getSym(s, d + 1) : '';
+                if (isHolidaySymbol(prevSym) && isHolidaySymbol(nextSym)) {
+                    const curDateLabel = formatDateLabel(d);
+                    errors.push(`【スタッフ No.${staff.id} ${staff.name}】${curDateLabel}は前後が休日の1勤のため特殊勤務「${sym}」は不可です（○または8時のみ可）。`);
+                    addConflict(s, d, `${curDateLabel}: 1勤（前後が休日）に特殊勤務「${sym}」は不可です（○または8時のみ可）`);
                 }
             }
         }

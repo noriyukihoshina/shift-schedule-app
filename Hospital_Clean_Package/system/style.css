@@ -1863,3 +1863,136 @@ body .sheet-table tbody tr.staff-zebra-even td.sticky-col-2 {
         background-color: transparent !important;
     }
 }
+
+/* =========================================================================
+ * ★ ver.39.0: 「①補正設定 / 補正確認」テーブル＆新「集計データ」ダッシュボード
+ * ========================================================================= */
+.offset-setting-table th.offset-day-col,
+.offset-setting-table td.offset-day-col {
+    min-width: 118px !important;
+    width: 118px !important;
+    vertical-align: top;
+    padding: 6px 5px !important;
+}
+
+.offset-reason-input {
+    width: 100%;
+    min-height: 76px;
+    resize: vertical;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    padding: 5px 6px;
+    font-size: 0.78rem;
+    line-height: 1.35;
+    color: #1e293b;
+    background: #ffffff;
+    font-family: inherit;
+    box-sizing: border-box;
+    white-space: pre-wrap;
+}
+
+.offset-reason-input:focus {
+    outline: none;
+    border-color: #0284c7;
+    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.18);
+    background: #f0f9ff;
+}
+
+.master-offset-reason-cell {
+    max-width: 118px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.76rem;
+    color: #334155;
+    text-align: left !important;
+    padding: 4px 6px !important;
+    cursor: help;
+}
+
+.v39-stats-section-title {
+    font-size: 0.95rem;
+    font-weight: 800;
+    color: #0f172a;
+    margin: 6px 0 8px 0;
+    padding: 4px 10px;
+    border-left: 4px solid #2563eb;
+    background: #eff6ff;
+    border-radius: 4px;
+    display: inline-block;
+}
+
+.v39-stats-section-title.life-title {
+    border-left-color: #059669;
+    background: #ecfdf5;
+    color: #065f46;
+}
+
+.v39-stats-row-5 {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(180px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.v39-stats-row-4 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(190px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+@media (max-width: 1100px) {
+    .v39-stats-row-5,
+    .v39-stats-row-4 {
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    }
+}
+
+.v39-stat-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 12px 13px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.v39-stat-card-header {
+    font-size: 0.82rem;
+    font-weight: 800;
+    color: #334155;
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 5px;
+}
+
+.v39-stat-line {
+    font-size: 0.83rem;
+    color: #1e293b;
+    line-height: 1.45;
+}
+
+.v39-stat-big {
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: #0f172a;
+}
+
+.v39-stat-sub {
+    font-size: 0.76rem;
+    color: #64748b;
+}
+
+.v39-shortage-list {
+    max-height: 145px;
+    overflow-y: auto;
+    font-size: 0.76rem;
+    line-height: 1.45;
+    color: #b91c1c;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: 5px;
+    padding: 5px 7px;
+}

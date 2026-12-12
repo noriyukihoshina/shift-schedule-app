@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>勤務予定表 自動作成システム - 生活期</title>
-    <link rel="stylesheet" href="style.css?v=20261210v383">
+    <link rel="stylesheet" href="style.css?v=20261212v390">
     <link rel="icon" type="image/png" href="icons/生活期.png">
     <link rel="shortcut icon" href="icons/生活期.png">
 </head>
@@ -52,13 +52,39 @@
     <!-- ナビゲーションタブ -->
         <!-- Navigation Tabs -->
     <nav class="tab-container">
-        <button class="tab-btn active" data-tab="inputTab">&#x1F4CB; 希望入力</button>
-        <button class="tab-btn" data-tab="outputTab">&#x1F50D; 最終チェック&完成</button>
-        <button class="tab-btn" data-tab="statsTab">&#x1F4C8; 勤務分析・平準化ダッシュボード</button>
+        <button class="tab-btn" data-tab="offsetTab">①補正設定</button>
+        <button class="tab-btn active" data-tab="inputTab">②希望入力</button>
+        <button class="tab-btn" data-tab="outputTab">③最終確認</button>
+        <button class="tab-btn" data-tab="statsTab">④集計データ</button>
     </nav>
 
     <!-- メインコンテンツ -->
     <main class="main-content">
+
+        <!-- 0. 補正設定 / 補正確認タブ (ver.39.0) -->
+        <section id="offsetTab" class="tab-panel">
+            <div class="toolbar-card" style="margin-bottom: 0.75rem; background: #f8fafc; border-left: 4px solid #0284c7;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                    <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+                        <span style="font-weight: 800; color: #0f172a; font-size: 1.02rem;">📝 ①補正設定（ターム内補正値・補正理由メモ）</span>
+                        <span id="offsetTermBadge" style="font-size: 0.84rem; font-weight: 700; color: #0369a1; background: #e0f2fe; padding: 3px 10px; border-radius: 6px; border: 1px solid #bae6fd;">対象期間</span>
+                    </div>
+                    <div class="action-group" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                        <button class="btn btn-outline js-view-ref-status-btn" title="全スタッフのリフレッシュ休暇（上1〜上5, 下1〜下3）の消化状況・過去取得履歴を一覧確認します" style="font-size: 0.82rem; padding: 5px 12px; color: #0f766e; border-color: #99f6e4; background: #f0fdfa; font-weight: 700;">📊 リフ消化一覧</button>
+                    </div>
+                </div>
+                <div style="font-size: 0.8rem; color: #475569; margin-top: 6px;">
+                    💡 希望休を取り込む前に、各日の補正値（- / +）と補正の理由（行事・会議・勉強会など）を記入できます。ここで入力した補正値・理由は希望入力や人数修正、マスターテーブルの「補正確認」へ自動連動します。セルにカーソルを合わせると全文確認できます。
+                </div>
+            </div>
+            <div class="sheet-wrapper" id="offsetSheetWrapper">
+                <table class="sheet-table offset-setting-table">
+                    <thead id="offsetTableHead"></thead>
+                    <tbody id="offsetTableBody"></tbody>
+                </table>
+            </div>
+        </section>
+
 
         <!-- 1. 入力シートタブ -->
         <section id="inputTab" class="tab-panel active">
@@ -137,7 +163,7 @@
                         <button class="btn btn-outline" id="autoAssignRefBtn" title="期間内のリフ対象月（上1〜5, 下1〜3）を日割り均等配分し、前ターム実績と照合して二重取得を防止します" style="font-size: 0.82rem; padding: 5px 12px; color: #047857; border-color: #86efac; background: #f0fdf4; font-weight: 700;">
                             🌴 リフ自動配分
                         </button>
-                        <button class="btn btn-outline" id="viewRefStatusBtn" title="全スタッフのリフレッシュ休暇（上1〜上5, 下1〜下3）の消化状況・過去取得履歴を一覧確認します" style="font-size: 0.82rem; padding: 5px 12px; color: #0f766e; border-color: #99f6e4; background: #f0fdfa; font-weight: 700;">
+                        <button class="btn btn-outline js-view-ref-status-btn" id="viewRefStatusBtn" title="全スタッフのリフレッシュ休暇（上1〜上5, 下1〜下3）の消化状況・過去取得履歴を一覧確認します" style="font-size: 0.82rem; padding: 5px 12px; color: #0f766e; border-color: #99f6e4; background: #f0fdfa; font-weight: 700;">
                             📊 リフ消化一覧
                         </button>
                         <button class="btn btn-outline" id="syncPrevTermHistoryBtn" title="直前の保存済み勤務表（例: 4/1～4/28）の最終7日間の勤務実績を、自動で「前ターム最終7日間実績」に取り込みます" style="font-size: 0.82rem; padding: 5px 12px; color: #9a3412; border-color: #fdba74; background: #fff7ed; font-weight: 700;">
@@ -248,6 +274,7 @@
                         <button class="btn btn-warning" id="lifeBalanceTsushoBtn" style="font-size: 0.82rem; padding: 5px 12px; font-weight: 800; background: #ea580c; border-color: #c2410c; color: white;" title="通所スタッフ（月〜土）の出勤実数ブレを最小化します（CL・ハ3(0.5)・ハ南(0.5)含む）">
                             ⚡ 通所ブレ最小化
                         </button>
+                        <button class="btn btn-outline js-view-ref-status-btn" title="全スタッフのリフレッシュ休暇（上1〜上5, 下1〜下3）の消化状況・過去取得履歴を一覧確認します" style="font-size: 0.82rem; padding: 5px 12px; color: #0f766e; border-color: #99f6e4; background: #f0fdfa; font-weight: 700;">📊 リフ消化一覧</button>
                         <button class="btn btn-primary" id="copyForExcelBtn" style="font-size: 0.82rem; padding: 5px 12px; font-weight: 700;" title="警告やブロックなしでExcelに直接貼り付け可能！事前希望枠の赤字太字・罫線・自動計算数式を保持してクリップボードにコピーします">
                             📋 Excelへ一発貼り付け用コピー（赤字・数式付き）
                         </button>
@@ -342,6 +369,11 @@
 
         <!-- 4. 勤務分析・統計ダッシュボードタブ -->
         <section id="statsTab" class="tab-panel">
+            <div id="statsTabTopBar" class="toolbar-card" style="margin-bottom: 0.75rem; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: #f8fafc; border-left: 4px solid #0f766e;">
+                <span style="font-weight: 800; color: #0f172a; font-size: 1rem;">📊 集計データ</span>
+                <div style="display: flex; gap: 8px; align-items: center;"><button class="btn btn-outline js-view-ref-status-btn" title="全スタッフのリフレッシュ休暇（上1〜上5, 下1〜下3）の消化状況・過去取得履歴を一覧確認します" style="font-size: 0.82rem; padding: 5px 12px; color: #0f766e; border-color: #99f6e4; background: #f0fdfa; font-weight: 700;">📊 リフ消化一覧</button></div>
+            </div>
+            <div id="customStatsDashboardRoot"></div>
             <div class="stats-grid">
                 <!-- 1. 平日の出勤人数（平準化状況 & 平均） -->
                 <div class="stat-card" style="border-top: 4px solid #2563eb;">
@@ -565,8 +597,8 @@
             theme: 'theme-life'
         };
     </script>
-    <script src="solver.js?v=20261210v383"></script>
-    <script src="app.js?v=20261210v383"></script>
+    <script src="solver.js?v=20261212v390"></script>
+    <script src="app.js?v=20261212v390"></script>
 </body>
 </html>
 
