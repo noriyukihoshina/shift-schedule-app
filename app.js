@@ -1504,8 +1504,14 @@ document.addEventListener('DOMContentLoaded', () => {
             // 2.5 日別出勤増減枠（dayOffsets）の復元
             const defaultOffsets = createDefaultDayOffsets(term.dates);
             if (isST || isLife) {
-                // ★ STテーブルおよび生活期テーブルはユーザー要望により日付の上下矢印（dayOffsets）は全日デフォルト0に固定
-                dayOffsets = new Array(NUM_DAYS).fill(0);
+                // ★ ver.39.1: ST・生活期も「①補正設定」で保存した dayOffsets があれば復元し、未保存時のみデフォルト全日0とする
+                if (Array.isArray(data.dayOffsets) && data.dayOffsets.length >= 28) {
+                    dayOffsets = [...data.dayOffsets];
+                    while (dayOffsets.length < NUM_DAYS) dayOffsets.push(0);
+                    dayOffsets = dayOffsets.slice(0, NUM_DAYS);
+                } else {
+                    dayOffsets = new Array(NUM_DAYS).fill(0);
+                }
             } else if (Array.isArray(data.dayOffsets) && data.dayOffsets.length >= 28) {
                 const hasAnyNonZero = data.dayOffsets.some(v => v !== 0);
                 // 古い月曜始まりダミー(d=5,6が土日)のまま水曜始まりタームに保存されてしまった古いデータの自動補正判定:
@@ -4801,10 +4807,111 @@ document.addEventListener('DOMContentLoaded', () => {
         const summaryText = document.getElementById('refStatusSummaryText');
         if (!modal || !container) return;
 
+        const refSymbols = ['上1', '上2', '上3', '上4', '上5', '下1', '下2', '下3'];
+
+        // ★ ver.39.1: マスターテーブルでは全6テーブル（1階〜南・ST・生活期）のスタッフ＆リフ消化実績を集約一覧表示
+        if (isMaster) {
+            const curStartDate = document.getElementById('masterTermSelect')?.value || currentWorkingStartDate || '2026-04-01';
+            const depts = [
+                { id: '1f', label: '1階' },
+                { id: '2f', label: '2階' },
+                { id: '3f', label: '3階' },
+                { id: 'south', label: '南' },
+                { id: 'st', label: 'ST' },
+                { id: 'life', label: '生活期' }
+            ];
+            let html = `<table class="sheet-table" style="width:100%; font-size:0.8rem; border-collapse:collapse;">
+                <thead><tr style="background:#f1f5f9;">
+                    <th style="padding:6px; border:1px solid #cbd5e1; width:56px;">部署</th>
+                    <th style="padding:6px; border:1px solid #cbd5e1; min-width:100px;">氏名</th>`;
+            refSymbols.forEach(sym => {
+                const bg = sym.startsWith('上') ? '#ecfdf5' : '#f0f9ff';
+                const color = sym.startsWith('上') ? '#047857' : '#0369a1';
+                html += `<th style="padding:6px; border:1px solid #cbd5e1; background:${bg}; color:${color}; text-align:center; width:54px;">${sym}</th>`;
+            });
+            html += `<th style="padding:6px; border:1px solid #cbd5e1; width:64px; text-align:center;">消化数</th></tr></thead><tbody>`;
+
+            let totalStaffAll = 0;
+            let totalObtainedAll = 0;
+            depts.forEach(dp => {
+                const prefix = `shift_schedule_${dp.id}_term_`;
+                const staffMap = new Map();
+                const curMap = new Map();
+                const otherMap = new Map();
+
+                // マスタ読み込み
+                try {
+                    const mRaw = localStorage.getItem(`shift_schedule_${dp.id}_staff_master`);
+                    if (mRaw) {
+                        const arr = JSON.parse(mRaw);
+                        if (Array.isArray(arr)) {
+                            arr.forEach(s => { if (s && !s.isUnused && !s.isLongLeave) staffMap.set(s.id, s); });
+                        }
+                    }
+                } catch (e) {}
+
+                // 全保存タームからリフ消化を集計
+                for (let i = 0; i < localStorage.length; i++) {
+                    const k = localStorage.key(i);
+                    if (!k || !k.startsWith(prefix)) continue;
+                    const tDate = k.slice(prefix.length);
+                    try {
+                        const dObj = JSON.parse(localStorage.getItem(k));
+                        const stf = dObj.staffList || [];
+                        const grd = dObj.outputGrid || null;
+                        stf.forEach((s, idx) => {
+                            if (!s || s.isUnused || s.isLongLeave) return;
+                            if (!staffMap.has(s.id)) staffMap.set(s.id, s);
+                            const targetSet = (tDate === curStartDate)
+                                ? (curMap.get(s.id) || (curMap.set(s.id, new Set()), curMap.get(s.id)))
+                                : (otherMap.get(s.id) || (otherMap.set(s.id, new Set()), otherMap.get(s.id)));
+                            const row = (grd && grd[idx]) ? grd[idx] : null;
+                            if (row) {
+                                row.forEach(c => {
+                                    const sym = (c && typeof c === 'object') ? (c.symbol || '') : String(c || '');
+                                    if (refSymbols.includes(sym)) targetSet.add(sym);
+                                });
+                            } else if (Array.isArray(s.wishes)) {
+                                s.wishes.forEach(w => { if (refSymbols.includes(w)) targetSet.add(w); });
+                            }
+                        });
+                    } catch (e) {}
+                }
+
+                staffMap.forEach(st => {
+                    totalStaffAll++;
+                    const curS = curMap.get(st.id) || new Set();
+                    const othS = otherMap.get(st.id) || new Set();
+                    let cnt = 0;
+                    html += `<tr><td style="padding:4px; border:1px solid #e2e8f0; text-align:center; font-weight:700; background:#f8fafc;">${dp.label}</td>
+                        <td style="padding:4px 6px; border:1px solid #e2e8f0; font-weight:700;">${escapeHtmlText(st.name || '')}</td>`;
+                    refSymbols.forEach(sym => {
+                        if (curS.has(sym)) {
+                            cnt++;
+                            html += `<td style="padding:4px; border:1px solid #e2e8f0; text-align:center; background:#dcfce7; color:#166534; font-weight:800;">●当期</td>`;
+                        } else if (othS.has(sym)) {
+                            cnt++;
+                            html += `<td style="padding:4px; border:1px solid #e2e8f0; text-align:center; background:#eff6ff; color:#1d4ed8; font-weight:700;">済</td>`;
+                        } else {
+                            html += `<td style="padding:4px; border:1px solid #e2e8f0; text-align:center; color:#cbd5e1;">-</td>`;
+                        }
+                    });
+                    totalObtainedAll += cnt;
+                    html += `<td style="padding:4px; border:1px solid #e2e8f0; text-align:center; font-weight:800;">${cnt}</td></tr>`;
+                });
+            });
+            html += `</tbody></table>`;
+            container.innerHTML = html;
+            if (summaryText) {
+                summaryText.textContent = `全6部署 有効スタッフ: ${totalStaffAll}名 ／ 全体リフ消化総数: ${totalObtainedAll}回`;
+            }
+            modal.classList.add('active', 'open');
+            return;
+        }
+
         const curStartDate = document.getElementById('termStartDate')?.value || currentWorkingStartDate;
         const { pastHistory, currentHistory, futureHistory } = getObtainedRefreshHistory(curStartDate);
 
-        const refSymbols = ['上1', '上2', '上3', '上4', '上5', '下1', '下2', '下3'];
         const activeStaff = staffList.filter(s => !s.isUnused && !s.isLongLeave);
 
         let html = `
@@ -9951,17 +10058,22 @@ function renderMasterIntegrationView() {
             const shortages = [];
             const hasGrid = !!(grd && Array.isArray(grd) && grd.length > 0);
             if (hasGrid) {
-                const needLate = (floorKey === '2F') ? 2 : 1; // 2Fは遅2、他は遅1（既存基準準拠）
+                // ★ 正規規定数: 1F・2F・3F = 早3 / 遅1 / E2 / 8時1、南 = 早2 / 遅2 / E2 / 8時1
+                const isSouthFl = (floorKey === '南');
+                const needEarly = isSouthFl ? 2 : 3;
+                const needLate = isSouthFl ? 2 : 1;
+                const needEve = 2;
+                const needH8 = 1;
                 for (let d = 0; d < NUM_DAYS; d++) {
                     const dLabel = dates[d] ? dates[d].label : `${d + 1}日目`;
                     const checkSpec = (actual, need, name) => {
                         if (actual < need) shortages.push(`${floorLabel}${dLabel}${name}が不足（${actual}/${need}）`);
                         else if (actual > need) shortages.push(`${floorLabel}${dLabel}${name}が過剰（${actual}/${need}）`);
                     };
-                    checkSpec(dailyEarly[d], 3, '早');
+                    checkSpec(dailyEarly[d], needEarly, '早');
                     checkSpec(dailyLate[d], needLate, '遅');
-                    checkSpec(dailyEve[d], 2, 'E');
-                    checkSpec(dailyH8[d], 1, '8時');
+                    checkSpec(dailyEve[d], needEve, 'E');
+                    checkSpec(dailyH8[d], needH8, '8時');
                 }
             }
 
@@ -10016,20 +10128,55 @@ function renderMasterIntegrationView() {
                 ? `<div class="v39-shortage-list">${allShortages.map(s => `<div>• ${escapeHtmlText(s)}</div>`).join('')}</div>`
                 : `<div style="color:#047857; font-weight:700; font-size:0.84rem; padding:6px 0;">✅ 全フロア・全日程で過不足なし</div>`;
 
-            // 2行目: 生活期（訪問・通所）集計
-            const vWorkArr = new Array(NUM_DAYS).fill(0), vRealArr = new Array(NUM_DAYS).fill(0);
+            // 2行目: 生活期（訪問・通所）集計（※ shift_schedule_life_staff_master から lifeSection / haSection / isHalf / isZeroCount を補完マージ）
+            // ★ 訪問は月〜金（土日休館除く）、通所は月〜土（日曜休館除く）の稼働日ベースで最小〜最多・ブレ幅を算出
+            const vWorkArr = [], vRealArr = [];
             const tWorkArr = [], tRealArr = [];
             let vPaid = 0, vRef = 0, tPaid = 0, tRef = 0;
             try {
                 const rawLife = localStorage.getItem(`shift_schedule_life_term_${activeTermDate}`);
+                let lifeMasterArr = [];
+                try {
+                    const rawLM = localStorage.getItem('shift_schedule_life_staff_master');
+                    if (rawLM) lifeMasterArr = JSON.parse(rawLM) || [];
+                } catch (e) {}
+                if (!Array.isArray(lifeMasterArr) || lifeMasterArr.length === 0) {
+                    lifeMasterArr = (typeof DEFAULT_STAFF_MASTERS !== 'undefined' && Array.isArray(DEFAULT_STAFF_MASTERS.life)) ? DEFAULT_STAFF_MASTERS.life : [];
+                }
                 if (rawLife) {
                     const lObj = JSON.parse(rawLife);
-                    const lStf = lObj.staffList || [];
+                    const rawLStf = (Array.isArray(lObj.staffList) && lObj.staffList.length > 0) ? lObj.staffList : lifeMasterArr;
                     const lGrd = lObj.outputGrid || [];
+                    const vWorkDay = new Array(NUM_DAYS).fill(0);
+                    const vRealDay = new Array(NUM_DAYS).fill(0);
                     const tWorkDay = new Array(NUM_DAYS).fill(0);
                     const tRealDay = new Array(NUM_DAYS).fill(0);
-                    lStf.forEach((st, sIdx) => {
-                        if (!st || st.isUnused) return;
+                    rawLStf.forEach((rawSt, sIdx) => {
+                        if (!rawSt) return;
+                        const st = { ...rawSt };
+                        const ms = lifeMasterArr.find(m => m && (m.id === st.id || m.name === st.name));
+                        if (ms) {
+                            if (!st.lifeSection && ms.lifeSection) st.lifeSection = ms.lifeSection;
+                            if (!st.haSection && ms.haSection) st.haSection = ms.haSection;
+                            if (st.isZeroCount === undefined && ms.isZeroCount !== undefined) st.isZeroCount = ms.isZeroCount;
+                            if (st.isHalf === undefined && ms.isHalf !== undefined) st.isHalf = ms.isHalf;
+                            if (st.isUnused === undefined && ms.isUnused !== undefined) st.isUnused = ms.isUnused;
+                        }
+                        if (st.isUnused) return;
+                        const name = st.name || '';
+                        if (!st.lifeSection) {
+                            if (name.includes('訪問')) st.lifeSection = '訪問';
+                            else if (name.includes('通所')) st.lifeSection = '通所';
+                            else if (name.includes('クラーク')) st.lifeSection = 'Cl2';
+                            else if (name.includes('ハーフ')) st.lifeSection = '通所';
+                        }
+                        if (!st.haSection && name.includes('ハ')) {
+                            if (name.includes('南')) st.haSection = 'ハ南';
+                            else if (name.includes('3')) st.haSection = 'ハ3';
+                            else if (name.includes('4')) st.haSection = 'ハ4';
+                            else if (name.includes('1')) st.haSection = 'ハ1';
+                            else if (name.includes('2')) st.haSection = 'ハ2';
+                        }
                         const sec = st.lifeSection || '';
                         const isHa12 = (st.haSection === 'ハ1' || st.haSection === 'ハ2');
                         const isHa34 = (st.haSection === 'ハ3' || st.haSection === 'ハ4' || st.haSection === 'ハ南');
@@ -10052,14 +10199,19 @@ function renderMasterIntegrationView() {
                             if (isWorkSymbol(sym) && sym !== '出' && sym !== '出張') w = 1.0;
                             else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○' || sym === '〇/休' || sym === '休/〇' || sym === '〇/有' || sym === '有/〇') w = 0.5;
                             if (w > 0) {
-                                if (isV) { vWorkArr[d] += w; vRealArr[d] += w * factor; }
+                                if (isV) { vWorkDay[d] += w; vRealDay[d] += w * factor; }
                                 if (isT) { tWorkDay[d] += w; tRealDay[d] += w * factor; }
                             }
                         }
                     });
                     for (let d = 0; d < NUM_DAYS; d++) {
                         const di = dates[d];
+                        const isSat = di ? (di.wIdx === 5) : (d % 7 === 5);
                         const isSun = di ? (di.wIdx === 6) : (d % 7 === 6);
+                        if (!isSat && !isSun) {
+                            vWorkArr.push(vWorkDay[d]);
+                            vRealArr.push(vRealDay[d]);
+                        }
                         if (!isSun) {
                             tWorkArr.push(tWorkDay[d]);
                             tRealArr.push(tRealDay[d]);
