@@ -2071,6 +2071,38 @@ body .sheet-table tbody tr.staff-zebra-even td.sticky-col-2 {
     font-size: 0.82rem;
 }
 
+/* ★ ver.40.2: 生活期＆マスターテーブル補正設定の理由欄はデフォルト縦幅半分(36px・伸縮可)、プラス青・マイナス赤強調 */
+.offset-day-card .life-split-reason-input,
+.master-global-reason-input {
+    min-height: 36px !important;
+    height: 36px;
+    font-size: 0.8rem;
+    padding: 4px 6px;
+}
+
+.life-split-offset-val,
+.master-global-offset-val {
+    display: inline-block;
+    border-radius: 4px;
+    padding: 1px 4px;
+}
+
+.life-split-offset-val.offset-pos,
+.master-global-offset-val.offset-pos {
+    color: #1d4ed8 !important;
+    background: #dbeafe !important;
+    border: 1px solid #93c5fd;
+    font-weight: 800;
+}
+
+.life-split-offset-val.offset-neg,
+.master-global-offset-val.offset-neg {
+    color: #dc2626 !important;
+    background: #fee2e2 !important;
+    border: 1px solid #fca5a5;
+    font-weight: 800;
+}
+
 .master-offset-section-box {
     margin-bottom: 16px;
 }
