@@ -686,6 +686,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let dayOffsets = new Array(NUM_DAYS).fill(0); // 日別出勤増減枠（STは全日0、通常POは初期化時に土日祝日-2を適用）
     let dayOffsetReasons = new Array(NUM_DAYS).fill(''); // ★ ver.39.0: 「①補正設定」ページの日別補正理由メモ
+    let lifeVisitOffsets = new Array(NUM_DAYS).fill(0); // ★ ver.40.1: 生活期 訪問用 補正値
+    let lifeVisitOffsetReasons = new Array(NUM_DAYS).fill(''); // ★ ver.40.1: 生活期 訪問用 補正理由
+    let lifeDaycareOffsets = new Array(NUM_DAYS).fill(0); // ★ ver.40.1: 生活期 通所用 補正値
+    let lifeDaycareOffsetReasons = new Array(NUM_DAYS).fill(''); // ★ ver.40.1: 生活期 通所用 補正理由
 
     // ★ Web Audio API による心地よい短い「ポン♪」通知音の再生
     function playNotificationSound() {
@@ -1380,6 +1384,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 activeTab: activeTab,
                 dayOffsets: [...dayOffsets],
                 dayOffsetReasons: [...dayOffsetReasons],
+                lifeVisitOffsets: [...lifeVisitOffsets],
+                lifeVisitOffsetReasons: [...lifeVisitOffsetReasons],
+                lifeDaycareOffsets: [...lifeDaycareOffsets],
+                lifeDaycareOffsetReasons: [...lifeDaycareOffsetReasons],
                 sectionTeamLeveledRev45: true,
                 updatedAt: new Date().toISOString()
             };
@@ -1542,12 +1550,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 dayOffsets = [...defaultOffsets];
             }
 
-            // 2.6 日別補正理由メモ（dayOffsetReasons）の復元 (ver.39.0)
+            // 2.6 日別補正理由メモ（dayOffsetReasons）および生活期訪問/通所別補正の復元 (ver.40.1)
             if (Array.isArray(data.dayOffsetReasons)) {
                 dayOffsetReasons = data.dayOffsetReasons.slice(0, NUM_DAYS).map(v => String(v || ''));
                 while (dayOffsetReasons.length < NUM_DAYS) dayOffsetReasons.push('');
             } else {
                 dayOffsetReasons = new Array(NUM_DAYS).fill('');
+            }
+            if (isLife) {
+                lifeVisitOffsets = Array.isArray(data.lifeVisitOffsets) ? data.lifeVisitOffsets.slice(0, NUM_DAYS).map(v => Number(v) || 0) : new Array(NUM_DAYS).fill(0);
+                while (lifeVisitOffsets.length < NUM_DAYS) lifeVisitOffsets.push(0);
+                lifeVisitOffsetReasons = Array.isArray(data.lifeVisitOffsetReasons) ? data.lifeVisitOffsetReasons.slice(0, NUM_DAYS).map(v => String(v || '')) : new Array(NUM_DAYS).fill('');
+                while (lifeVisitOffsetReasons.length < NUM_DAYS) lifeVisitOffsetReasons.push('');
+                lifeDaycareOffsets = Array.isArray(data.lifeDaycareOffsets) ? data.lifeDaycareOffsets.slice(0, NUM_DAYS).map(v => Number(v) || 0) : new Array(NUM_DAYS).fill(0);
+                while (lifeDaycareOffsets.length < NUM_DAYS) lifeDaycareOffsets.push(0);
+                lifeDaycareOffsetReasons = Array.isArray(data.lifeDaycareOffsetReasons) ? data.lifeDaycareOffsetReasons.slice(0, NUM_DAYS).map(v => String(v || '')) : new Array(NUM_DAYS).fill('');
+                while (lifeDaycareOffsetReasons.length < NUM_DAYS) lifeDaycareOffsetReasons.push('');
             }
 
             // 4. 入力テーブル描画 & 補正設定テーブル描画
@@ -1562,6 +1580,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     dates: term.dates,
                     dayOffsets: [...dayOffsets],
                 dayOffsetReasons: [...dayOffsetReasons],
+                lifeVisitOffsets: [...lifeVisitOffsets],
+                lifeVisitOffsetReasons: [...lifeVisitOffsetReasons],
+                lifeDaycareOffsets: [...lifeDaycareOffsets],
+                lifeDaycareOffsetReasons: [...lifeDaycareOffsetReasons],
                     isST: isST,
                     isSouth: isSouth,
                     isLife: isLife,
@@ -1632,6 +1654,10 @@ document.addEventListener('DOMContentLoaded', () => {
                             dates: term.dates,
                             dayOffsets: [...dayOffsets],
                 dayOffsetReasons: [...dayOffsetReasons],
+                lifeVisitOffsets: [...lifeVisitOffsets],
+                lifeVisitOffsetReasons: [...lifeVisitOffsetReasons],
+                lifeDaycareOffsets: [...lifeDaycareOffsets],
+                lifeDaycareOffsetReasons: [...lifeDaycareOffsetReasons],
                             isST: isST,
                             isSouth: isSouth,
                             isLife: isLife,
@@ -2091,6 +2117,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         dayOffsets = createDefaultDayOffsets(term.dates);
         dayOffsetReasons = new Array(NUM_DAYS).fill('');
+        lifeVisitOffsets = new Array(NUM_DAYS).fill(0);
+        lifeVisitOffsetReasons = new Array(NUM_DAYS).fill('');
+        lifeDaycareOffsets = new Array(NUM_DAYS).fill(0);
+        lifeDaycareOffsetReasons = new Array(NUM_DAYS).fill('');
 
         // ★ 直前タームが存在すれば、その最終7日間の勤務実績を自動連携！
         const prevTerm = findPreviousTerm(newStartDate);
@@ -5089,6 +5119,10 @@ document.addEventListener('DOMContentLoaded', () => {
                         dates: term.dates,
                         dayOffsets: [...dayOffsets],
                 dayOffsetReasons: [...dayOffsetReasons],
+                lifeVisitOffsets: [...lifeVisitOffsets],
+                lifeVisitOffsetReasons: [...lifeVisitOffsetReasons],
+                lifeDaycareOffsets: [...lifeDaycareOffsets],
+                lifeDaycareOffsetReasons: [...lifeDaycareOffsetReasons],
                         isST: isST,
                         isSouth: isSouth,
                         isLife: isLife,
@@ -5157,6 +5191,10 @@ document.addEventListener('DOMContentLoaded', () => {
                                         dates: term.dates,
                                         dayOffsets: [...dayOffsets],
                 dayOffsetReasons: [...dayOffsetReasons],
+                lifeVisitOffsets: [...lifeVisitOffsets],
+                lifeVisitOffsetReasons: [...lifeVisitOffsetReasons],
+                lifeDaycareOffsets: [...lifeDaycareOffsets],
+                lifeDaycareOffsetReasons: [...lifeDaycareOffsetReasons],
                                         isST: isST,
                                         isSouth: isSouth,
                                         isLife: isLife,
@@ -5267,6 +5305,10 @@ document.addEventListener('DOMContentLoaded', () => {
                         dates: getTermInfo().dates,
                         dayOffsets: [...dayOffsets],
                 dayOffsetReasons: [...dayOffsetReasons],
+                lifeVisitOffsets: [...lifeVisitOffsets],
+                lifeVisitOffsetReasons: [...lifeVisitOffsetReasons],
+                lifeDaycareOffsets: [...lifeDaycareOffsets],
+                lifeDaycareOffsetReasons: [...lifeDaycareOffsetReasons],
                         isST: isST,
                         isSouth: isSouth,
                         isLife: isLife,
@@ -9919,7 +9961,7 @@ function renderMasterIntegrationView() {
                     </div>
                 </div>
                 <div class="master-offset-section-box">
-                    <div class="master-offset-section-title" style="border-left-color:#7c3aed; background:#f5f3ff; color:#5b21b6;">🌐 全フロア補正設定（0.5刻み・理由メモ）</div>
+                    <div class="master-offset-section-title" style="border-left-color:#7c3aed; background:#f5f3ff; color:#5b21b6;">🌐 マスターテーブル補正設定</div>
                     <div class="sheet-wrapper" style="max-height:240px;">
                         <table class="sheet-table offset-setting-table">
                             <thead>${t2Head}</thead>
@@ -9928,7 +9970,7 @@ function renderMasterIntegrationView() {
                     </div>
                 </div>
                 <div class="master-offset-section-box">
-                    <div class="master-offset-section-title" style="border-left-color:#059669; background:#ecfdf5; color:#065f46;">✅ 最終補正結果（各階合計 ＋ 全フロア補正）</div>
+                    <div class="master-offset-section-title" style="border-left-color:#059669; background:#ecfdf5; color:#065f46;">✅ 最終補正結果（各階合計 ＋ マスターテーブル補正）</div>
                     <div class="sheet-wrapper" style="max-height:160px;">
                         <table class="sheet-table offset-setting-table">
                             <thead>${buildDateHeaderRow('項目', null)}</thead>
@@ -9981,7 +10023,106 @@ function renderMasterIntegrationView() {
             return;
         }
 
-        // ★ 各テーブル（1階〜南・ST・生活期）「①補正設定」: 横7日 × 縦4段（29日時は5段目1日）・0.5刻み
+        // ★ 生活期テーブル「①補正設定」: 訪問用(7日×4段)＋通所用(7日×4段)＝計56個（29日時は58個）
+        //   マスターテーブルへは合計補正値と「訪:〜」「通:〜」の統合理由を自動同期！
+        if (isLife) {
+            const syncLifeCombinedOffsets = (d) => {
+                const vOff = Number(lifeVisitOffsets[d]) || 0;
+                const tOff = Number(lifeDaycareOffsets[d]) || 0;
+                dayOffsets[d] = Math.round((vOff + tOff) * 10) / 10;
+
+                const vR = String(lifeVisitOffsetReasons[d] || '').trim();
+                const tR = String(lifeDaycareOffsetReasons[d] || '').trim();
+                const parts = [];
+                if (vR) parts.push(`訪:${vR}`);
+                if (tR) parts.push(`通:${tR}`);
+                dayOffsetReasons[d] = parts.join(' / ');
+                if (lastScheduler) lastScheduler.dayOffsets = [...dayOffsets];
+                updateDayOffsetDisplay();
+            };
+
+            const buildLifeHalfGrid = (kind, titleText, borderCol, bgTitle, txtCol, offsetsArr, reasonsArr) => {
+                let g = `<div class="master-offset-section-box">
+                    <div class="master-offset-section-title" style="border-left-color:${borderCol}; background:${bgTitle}; color:${txtCol};">${titleText}</div>`;
+                for (let rowStart = 0; rowStart < NUM_DAYS; rowStart += 7) {
+                    const rowEnd = Math.min(NUM_DAYS, rowStart + 7);
+                    g += `<div class="offset-week-grid">`;
+                    for (let d = rowStart; d < rowEnd; d++) {
+                        const di = dates[d];
+                        const isSat = di && di.wIdx === 5;
+                        const isSunHol = di && (di.wIdx === 6 || di.isHoliday);
+                        const cardCls = isSat ? 'is-sat' : (isSunHol ? 'is-sun' : '');
+                        const val = Number(offsetsArr[d]) || 0;
+                        const valStr = formatOffsetVal(val);
+                        const valCls = val > 0 ? 'offset-pos' : (val < 0 ? 'offset-neg' : '');
+                        const reason = String(reasonsArr[d] || '');
+                        const prefixLabel = (kind === 'visit') ? '訪問' : '通所';
+                        const tooltip = reason.trim()
+                            ? `【${prefixLabel} ${di ? di.label : (d + 1)} 補正理由】\n${reason}`
+                            : `${prefixLabel}の補正理由を入力してください`;
+
+                        g += `
+                            <div class="offset-day-card ${cardCls}">
+                                <div class="offset-day-card-head">
+                                    <span class="offset-day-card-date">${di ? di.label : (d + 1)} (${di ? di.weekday : ''}${di && di.isHoliday ? '・祝' : ''})</span>
+                                    <div class="life-split-offset-ctrl" data-kind="${kind}" data-d="${d}" style="display:inline-flex; align-items:center; gap:2px;">
+                                        <button type="button" class="life-split-offset-btn" data-kind="${kind}" data-d="${d}" data-delta="-0.5" title="${prefixLabel}補正を-0.5" style="width:22px; height:22px; font-weight:800; border:1px solid #94a3b8; border-radius:4px; background:#fff; cursor:pointer;">-</button>
+                                        <span class="life-split-offset-val ${valCls}" data-kind="${kind}" data-d="${d}" style="min-width:34px; font-weight:800; font-size:0.84rem; text-align:center;">${valStr}</span>
+                                        <button type="button" class="life-split-offset-btn" data-kind="${kind}" data-d="${d}" data-delta="0.5" title="${prefixLabel}補正を+0.5" style="width:22px; height:22px; font-weight:800; border:1px solid #94a3b8; border-radius:4px; background:#fff; cursor:pointer;">+</button>
+                                    </div>
+                                </div>
+                                <textarea class="offset-reason-input life-split-reason-input" data-kind="${kind}" data-d="${d}" placeholder="${prefixLabel}の補正理由..." title="${escapeHtmlText(tooltip)}">${escapeHtmlText(reason)}</textarea>
+                            </div>
+                        `;
+                    }
+                    g += `</div>`;
+                }
+                g += `</div>`;
+                return g;
+            };
+
+            customContainer.innerHTML =
+                buildLifeHalfGrid('visit', '🚗 訪問 補正設定（7日×4段・0.5刻み）', '#0284c7', '#f0f9ff', '#0369a1', lifeVisitOffsets, lifeVisitOffsetReasons) +
+                buildLifeHalfGrid('daycare', '🏥 通所 補正設定（7日×4段・0.5刻み）', '#d97706', '#fffbeb', '#b45309', lifeDaycareOffsets, lifeDaycareOffsetReasons);
+
+            customContainer.querySelectorAll('.life-split-offset-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const kind = btn.dataset.kind;
+                    const d = parseInt(btn.dataset.d, 10);
+                    const delta = parseFloat(btn.dataset.delta);
+                    if (isNaN(d) || isNaN(delta)) return;
+                    const targetArr = (kind === 'visit') ? lifeVisitOffsets : lifeDaycareOffsets;
+                    const nextV = Math.round(((Number(targetArr[d]) || 0) + delta) * 10) / 10;
+                    targetArr[d] = Math.max(-10, Math.min(10, nextV));
+                    const valEl = customContainer.querySelector(`.life-split-offset-val[data-kind="${kind}"][data-d="${d}"]`);
+                    if (valEl) {
+                        valEl.textContent = formatOffsetVal(targetArr[d]);
+                        valEl.className = `life-split-offset-val ${targetArr[d] > 0 ? 'offset-pos' : (targetArr[d] < 0 ? 'offset-neg' : '')}`;
+                    }
+                    syncLifeCombinedOffsets(d);
+                    saveCurrentTermToStorage();
+                });
+            });
+
+            customContainer.querySelectorAll('.life-split-reason-input').forEach(ta => {
+                const kind = ta.dataset.kind;
+                const d = parseInt(ta.dataset.d, 10);
+                const targetArr = (kind === 'visit') ? lifeVisitOffsetReasons : lifeDaycareOffsetReasons;
+                const prefixLabel = (kind === 'visit') ? '訪問' : '通所';
+                ta.addEventListener('input', () => {
+                    targetArr[d] = ta.value;
+                    const trimmed = ta.value.trim();
+                    ta.title = trimmed ? `【${prefixLabel} ${dates[d] ? dates[d].label : ''} 補正理由】\n${trimmed}` : `${prefixLabel}の補正理由を入力してください`;
+                    syncLifeCombinedOffsets(d);
+                });
+                ta.addEventListener('change', () => { targetArr[d] = ta.value; syncLifeCombinedOffsets(d); saveCurrentTermToStorage(); });
+                ta.addEventListener('blur', () => { targetArr[d] = ta.value; syncLifeCombinedOffsets(d); saveCurrentTermToStorage(); });
+            });
+            return;
+        }
+
+        // ★ 各テーブル（1階〜南・ST）「①補正設定」: 横7日 × 縦4段（29日時は5段目1日）・0.5刻み
         let gridHtml = '';
         for (let rowStart = 0; rowStart < NUM_DAYS; rowStart += 7) {
             const rowEnd = Math.min(NUM_DAYS, rowStart + 7);
@@ -10334,7 +10475,7 @@ function renderMasterIntegrationView() {
 
             root.innerHTML = `
                 <div class="v39-stats-section-title life-title">🏡 生活期 集計データ</div>
-                <div class="v40-stats-row-2">
+                <div class="v40-stats-row-3">
                     <div class="v40-stat-card" style="border-top:4px solid #0284c7;">
                         <div class="v40-stat-card-header">訪問の出勤人数・実数</div>
                         <div class="v40-stat-line">合計出勤人数: <span class="v40-stat-big">${lm.vW.min}〜${lm.vW.max}名</span> <span class="v40-stat-sub">(ブレ幅 ${lm.vW.diff})</span></div>
@@ -10458,15 +10599,14 @@ function renderMasterIntegrationView() {
                         else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○' || sym === '〇/休' || sym === '休/〇' || sym === '〇/有' || sym === '有/〇') w = 0.5;
                         if (w > 0) { dailyWork[d] += w; dailyReal[d] += w * factor; }
                     }
-                    if (!st.noEarly && !st.isSectionChief && earlyCnt !== 3) {
-                        stShortages.push(`${st.name}: 早番${earlyCnt}回（基準3回）`);
-                    }
                 });
+                // ★ ユーザー指示 (ver.40.1): 特殊勤務の過不足は個人別ではなく、日別・階別の規定異常（同日同階での早番重複等）のみ通知
                 Object.entries(floorEarlyDayMap).forEach(([k, cnt]) => {
                     if (cnt > 1) {
                         const [flKey, dStr] = k.split('_');
                         const dIdx = parseInt(dStr, 10);
-                        stShortages.push(`${flKey} ${dates[dIdx] ? dates[dIdx].label : (dIdx + 1)}: 早番重複（${cnt}名）`);
+                        const flDisp = flKey.replace('F', '階');
+                        stShortages.push(`${flDisp} ${dates[dIdx] ? dates[dIdx].label : (dIdx + 1)} 早が過剰（${cnt}/1）`);
                     }
                 });
             }
@@ -10510,7 +10650,7 @@ function renderMasterIntegrationView() {
                         <div class="v40-stat-sub">当ターム全${NUM_DAYS}日間の1日あたり平均</div>
                     </div>
                 </div>
-                <div class="v40-stats-row-2">
+                <div class="v40-stats-row-3">
                     <div class="v40-stat-card" style="border-top:4px solid #f59e0b;">
                         <div class="v40-stat-card-header">有休・リフ数</div>
                         <div class="v40-stat-line">有休使用数: <span class="v40-stat-big">${fmt1(paidCount)}日</span></div>
@@ -10569,6 +10709,11 @@ function renderMasterIntegrationView() {
                 : `<div style="color:#047857; font-weight:700; font-size:0.84rem; padding:6px 0;">✅ 全フロア・全日程で過不足なし</div>`;
 
             const lm = computeLifeMetrics(false);
+            const lifeH8ShortageHtml = lm.h8Shortages.length > 0
+                ? `<div class="v39-shortage-list">${lm.h8Shortages.map(s => `<div>• ${escapeHtmlText(s)}</div>`).join('')}</div>`
+                : (lm.hasGrid
+                    ? `<div style="color:#047857; font-weight:700; font-size:0.84rem; padding:6px 0;">✅ 全日程で過不足なし</div>`
+                    : `<div class="v39-stat-sub">勤務表作成後に表示されます</div>`);
 
             root.innerHTML = `
                 <div class="v39-stats-section-title">🏥 病棟（1階〜南 全フロア）</div>
@@ -10603,7 +10748,7 @@ function renderMasterIntegrationView() {
                 </div>
 
                 <div class="v39-stats-section-title life-title">🏡 生活期（訪問・通所）</div>
-                <div class="v39-stats-row-4">
+                <div class="v39-stats-row-5">
                     <div class="v39-stat-card" style="border-top:4px solid #0284c7;">
                         <div class="v39-stat-card-header">訪問の出勤人数・実数</div>
                         <div class="v39-stat-line">合計出勤人数: <span class="v39-stat-big">${lm.vW.min}〜${lm.vW.max}名</span> <span class="v39-stat-sub">(ブレ幅 ${lm.vW.diff})</span></div>
@@ -10625,6 +10770,10 @@ function renderMasterIntegrationView() {
                         <div class="v39-stat-card-header">通所の有休・リフ数</div>
                         <div class="v39-stat-line">有休使用数: <span class="v39-stat-big">${lm.tPaid}日</span></div>
                         <div class="v39-stat-line">リフ使用数: <span class="v39-stat-big">${lm.tRef}日</span></div>
+                    </div>
+                    <div class="v39-stat-card" style="border-top:4px solid #10b981;">
+                        <div class="v39-stat-card-header">訪問8時の過不足（${lm.h8Shortages.length}件）</div>
+                        ${lifeH8ShortageHtml}
                     </div>
                 </div>
             `;
@@ -10676,7 +10825,7 @@ function renderMasterIntegrationView() {
                     <div class="v40-stat-sub">当ターム全${NUM_DAYS}日間の1日あたり平均</div>
                 </div>
             </div>
-            <div class="v40-stats-row-2">
+            <div class="v40-stats-row-3">
                 <div class="v40-stat-card" style="border-top:4px solid #f59e0b;">
                     <div class="v40-stat-card-header">有休・リフ数</div>
                     <div class="v40-stat-line">有休使用数: <span class="v40-stat-big">${wm.paidCount}日</span></div>
@@ -11433,6 +11582,10 @@ function renderMasterIntegrationView() {
                     dates: term.dates,
                     dayOffsets: [...dayOffsets],
                 dayOffsetReasons: [...dayOffsetReasons],
+                lifeVisitOffsets: [...lifeVisitOffsets],
+                lifeVisitOffsetReasons: [...lifeVisitOffsetReasons],
+                lifeDaycareOffsets: [...lifeDaycareOffsets],
+                lifeDaycareOffsetReasons: [...lifeDaycareOffsetReasons],
                     isST: isST,
                     isSouth: isSouth,
                     isLife: isLife,
@@ -12693,6 +12846,10 @@ function renderMasterIntegrationView() {
                     dates: term.dates,
                     dayOffsets: [...dayOffsets],
                 dayOffsetReasons: [...dayOffsetReasons],
+                lifeVisitOffsets: [...lifeVisitOffsets],
+                lifeVisitOffsetReasons: [...lifeVisitOffsetReasons],
+                lifeDaycareOffsets: [...lifeDaycareOffsets],
+                lifeDaycareOffsetReasons: [...lifeDaycareOffsetReasons],
                     isST: isST,
                     isSouth: isSouth,
                     isLife: isLife,
@@ -12850,6 +13007,10 @@ function renderMasterIntegrationView() {
                     dates: term.dates,
                     dayOffsets: [...dayOffsets],
                 dayOffsetReasons: [...dayOffsetReasons],
+                lifeVisitOffsets: [...lifeVisitOffsets],
+                lifeVisitOffsetReasons: [...lifeVisitOffsetReasons],
+                lifeDaycareOffsets: [...lifeDaycareOffsets],
+                lifeDaycareOffsetReasons: [...lifeDaycareOffsetReasons],
                     isST: isST,
                     isSouth: isSouth,
                     isLife: isLife,

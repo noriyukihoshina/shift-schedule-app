@@ -2038,6 +2038,7 @@ body .sheet-table tbody tr.staff-zebra-even td.sticky-col-2 {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
     border-bottom: 1px solid #e2e8f0;
     padding-bottom: 5px;
     gap: 4px;
@@ -2100,7 +2101,7 @@ body .sheet-table tbody tr.staff-zebra-even td.sticky-col-2 {
     margin-bottom: 14px;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 640px) {
     .v40-stats-row-3,
     .v40-stats-row-2 {
         grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));

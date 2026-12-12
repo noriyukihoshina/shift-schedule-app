@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>勤務予定表 自動作成システム - マスター統括</title>
-    <link rel="stylesheet" href="style.css?v=20261212v400">
+    <link rel="stylesheet" href="style.css?v=20261212v401">
 </head>
 <body>
 
@@ -56,7 +56,7 @@
             <div class="toolbar-card" style="margin-bottom: 0.75rem; background: #f8fafc; border-left: 4px solid #0284c7;">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
                     <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
-                        <span style="font-weight: 800; color: #0f172a; font-size: 1.02rem;">📝 補正設定確認（各階一覧・全フロア補正・最終補正結果）</span>
+                        <span style="font-weight: 800; color: #0f172a; font-size: 1.02rem;">📝 補正設定確認（各階一覧・マスターテーブル補正・最終補正結果）</span>
                         <span id="offsetTermBadge" style="font-size: 0.84rem; font-weight: 700; color: #0369a1; background: #e0f2fe; padding: 3px 10px; border-radius: 6px; border: 1px solid #bae6fd;">対象期間</span>
                     </div>
                     <div class="action-group" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
@@ -80,7 +80,7 @@
                 <input type="hidden" id="termStartDate" value="2026-04-01">
 
         <!-- 3. チェックシートタブ（制約検証・修正取込） -->
-        <section id="checkTab" class="tab-panel">
+        <section id="checkTab" class="tab-panel active">
             <!-- ツールバー・操作エリア（統一レイアウト） -->
             <div class="toolbar-card" style="flex-direction: column; align-items: stretch; gap: 10px;">
                 <!-- 1行目: シートタイトル ＆ アクションボタン群 -->
@@ -411,8 +411,8 @@
             password: '77777'
         };
     </script>
-    <script src="solver.js?v=20261212v400"></script>
-    <script src="app.js?v=20261212v400"></script>
+    <script src="solver.js?v=20261212v401"></script>
+    <script src="app.js?v=20261212v401"></script>
 </body>
 </html>
 
