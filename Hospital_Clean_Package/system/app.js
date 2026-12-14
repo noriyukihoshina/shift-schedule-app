@@ -10342,6 +10342,7 @@ function renderMasterIntegrationView() {
                     refreshFinalRow(d);
                     saveMasterGlobalOffsets();
                     if (typeof renderMasterIntegrationView === 'function') renderMasterIntegrationView();
+                    if (typeof renderStatsDashboard === 'function') renderStatsDashboard(lastSolveResult ? lastSolveResult.stats : null);
                 });
             });
 
@@ -10625,6 +10626,29 @@ function renderMasterIntegrationView() {
                 });
             }
 
+            // ★ ver.40.7: 生活期（訪問・通所）のプラス補正を実数から差し引いて全画面統一
+            let vOffsets = new Array(NUM_DAYS).fill(0);
+            let tOffsets = new Array(NUM_DAYS).fill(0);
+            if (useCurrentInMemory) {
+                if (Array.isArray(lifeVisitOffsets)) vOffsets = lifeVisitOffsets;
+                if (Array.isArray(lifeDaycareOffsets)) tOffsets = lifeDaycareOffsets;
+            } else {
+                try {
+                    const rawL = localStorage.getItem(`shift_schedule_life_term_${activeTermDate}`);
+                    if (rawL) {
+                        const lObj = JSON.parse(rawL);
+                        if (Array.isArray(lObj.lifeVisitOffsets)) vOffsets = lObj.lifeVisitOffsets;
+                        if (Array.isArray(lObj.lifeDaycareOffsets)) tOffsets = lObj.lifeDaycareOffsets;
+                    }
+                } catch (e) {}
+            }
+            for (let d = 0; d < NUM_DAYS; d++) {
+                const vo = Number(vOffsets[d]) || 0;
+                const to = Number(tOffsets[d]) || 0;
+                if (vo > 0) vRealDay[d] = Math.max(0, vRealDay[d] - vo);
+                if (to > 0) tRealDay[d] = Math.max(0, tRealDay[d] - to);
+            }
+
             const vWorkActive = [], vRealActive = [], tWorkActive = [], tRealActive = [];
             const h8Shortages = [];
             for (let d = 0; d < NUM_DAYS; d++) {
@@ -10660,10 +10684,11 @@ function renderMasterIntegrationView() {
 
         // --- 一般病棟集計ヘルパー ---
         const computeWardMetrics = (deptId, floorKey, floorLabel, useCurrentInMemory = false) => {
-            let stf = [], grd = null;
+            let stf = [], grd = null, wardOffsets = new Array(NUM_DAYS).fill(0);
             if (useCurrentInMemory) {
                 stf = staffList || [];
                 grd = (lastSolveResult && lastSolveResult.grid) ? lastSolveResult.grid : (lastScheduler ? lastScheduler.grid : null);
+                if (Array.isArray(dayOffsets)) wardOffsets = dayOffsets;
             } else {
                 try {
                     const raw = localStorage.getItem(`shift_schedule_${deptId}_term_${activeTermDate}`);
@@ -10671,6 +10696,7 @@ function renderMasterIntegrationView() {
                         const dObj = JSON.parse(raw);
                         stf = dObj.staffList || [];
                         grd = dObj.outputGrid || null;
+                        if (Array.isArray(dObj.dayOffsets)) wardOffsets = dObj.dayOffsets;
                     }
                 } catch (e) {}
             }
@@ -10812,6 +10838,12 @@ function renderMasterIntegrationView() {
                         if (w > 0) { dailyReal[d] += w * 0.5; }
                     }
                 });
+            }
+
+            // ★ ver.40.7: 各階プラス補正分を差し引いた実数へ統一（③人数修正・マスター全フロア勤務確認と100%完全一致）
+            for (let d = 0; d < NUM_DAYS; d++) {
+                const off = Number(wardOffsets[d]) || 0;
+                if (off > 0) dailyReal[d] = Math.max(0, dailyReal[d] - off);
             }
 
             const shortages = [];
@@ -10992,6 +11024,15 @@ function renderMasterIntegrationView() {
                 });
             }
 
+            // ★ ver.40.7: STテーブルもプラス補正分を差し引いた実数へ統一
+            for (let d = 0; d < NUM_DAYS; d++) {
+                const stOff = (Array.isArray(dayOffsets) && dayOffsets[d]) ? Number(dayOffsets[d]) : 0;
+                if (stOff > 0) dailyReal[d] = Math.max(0, dailyReal[d] - stOff);
+                dailyReal[d] = fmt1(dailyReal[d]);
+            }
+            window.__latestAdjustedDailyReal = dailyReal.slice();
+            window.__latestAdjustedDailyWork = dailyWork.map(fmt1);
+
             const wdWork = [], wdReal = [], holWork = [], holReal = [];
             for (let d = 0; d < NUM_DAYS; d++) {
                 const di = dates[d];
@@ -11057,6 +11098,18 @@ function renderMasterIntegrationView() {
                 computeWardMetrics('south', '南', '南', false)
             ];
 
+            // ★ ver.40.7: マスターテーブル補正（shift_schedule_master_global_offsets_...）を読み込み、プラス補正分を病棟実数合計から差し引く
+            const masterGlobalOffsets = new Array(NUM_DAYS).fill(0);
+            try {
+                const rawGlobal = localStorage.getItem(`shift_schedule_master_global_offsets_${activeTermDate}`);
+                if (rawGlobal) {
+                    const gObj = JSON.parse(rawGlobal);
+                    if (Array.isArray(gObj.offsets)) {
+                        for (let d = 0; d < NUM_DAYS; d++) masterGlobalOffsets[d] = Number(gObj.offsets[d]) || 0;
+                    }
+                }
+            } catch (e) {}
+
             const sumDailyWork = new Array(NUM_DAYS).fill(0);
             const sumDailyReal = new Array(NUM_DAYS).fill(0);
             for (let d = 0; d < NUM_DAYS; d++) {
@@ -11064,7 +11117,12 @@ function renderMasterIntegrationView() {
                     sumDailyWork[d] += w.dailyWork[d];
                     sumDailyReal[d] += w.dailyReal[d];
                 });
+                const mOff = masterGlobalOffsets[d] || 0;
+                if (mOff > 0) sumDailyReal[d] = Math.max(0, sumDailyReal[d] - mOff);
+                sumDailyReal[d] = fmt1(sumDailyReal[d]);
             }
+            window.__latestAdjustedDailyReal = sumDailyReal.slice();
+            window.__latestAdjustedDailyWork = sumDailyWork.map(fmt1);
 
             const wdWork = [], wdReal = [], holWork = [], holReal = [];
             for (let d = 0; d < NUM_DAYS; d++) {
@@ -11166,6 +11224,8 @@ function renderMasterIntegrationView() {
         // ============================================================
         const floorLabel = currentFloor ? currentFloor.replace('F', '階') : (appConfig.deptName || '');
         const wm = computeWardMetrics(appConfig.deptId || '1f', currentFloor || '1F', floorLabel, true);
+        window.__latestAdjustedDailyReal = wm.dailyReal.slice();
+        window.__latestAdjustedDailyWork = wm.dailyWork.slice();
 
         const wdWork = [], wdReal = [], holWork = [], holReal = [];
         for (let d = 0; d < NUM_DAYS; d++) {
@@ -11222,12 +11282,15 @@ function renderMasterIntegrationView() {
     }
 
     function renderStatsDashboard(stats) {
+        window.__latestAdjustedDailyReal = null;
+        window.__latestAdjustedDailyWork = null;
         if (typeof renderCustomStatsDashboard === 'function') {
             renderCustomStatsDashboard(stats);
         }
         if (isLife) return; // 生活期は renderCustomStatsDashboard 内で2グラフ描画完結
 
-        if (!stats || !stats.daily || stats.daily.length === 0) {
+        const hasSharedReal = Array.isArray(window.__latestAdjustedDailyReal) && window.__latestAdjustedDailyReal.length > 0;
+        if ((!stats || !stats.daily || stats.daily.length === 0) && !hasSharedReal) {
             resetStatsDashboard();
             return;
         }
@@ -11235,33 +11298,21 @@ function renderMasterIntegrationView() {
         const term = getTermInfo();
         const dates = term.dates;
 
-        // --- 日別実数合計グラフ（ver.40.0: 平日と休日の差がくっきり分かるタイトな最適上下限スケール） ---
+        // --- 日別実数合計グラフ（ver.40.7: カード表示と完全に同一の補正後実数配列を共有し、100%一致を保証） ---
         const chartEl = document.getElementById('dailyWorkChart');
         if (chartEl) {
-            // ★ ST・一般病棟・マスターすべてで「④最終確認」と100%同一の実数値を直接算出してグラフ表示（0.5ズレ完全根絶）
             let realVals;
-            if (isST && lastSolveResult && Array.isArray(lastSolveResult.grid)) {
-                realVals = new Array(NUM_DAYS).fill(0);
-                staffList.forEach((st, sIdx) => {
-                    if (!st || st.isUnused) return;
-                    const row = lastSolveResult.grid[sIdx] || [];
-                    const factor = st.isZeroCount ? 0 : (st.isHalf ? 0.5 : 1.0);
-                    for (let d = 0; d < NUM_DAYS; d++) {
-                        const c = row[d];
-                        const sym = (c && typeof c === 'object') ? (c.symbol || '') : String(c || '');
-                        let w = 0;
-                        if (isWorkSymbol(sym) && sym !== '出' && sym !== '出張') w = 1.0;
-                        else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○' || sym === '〇/休' || sym === '休/〇' || sym === '〇/有' || sym === '有/〇') w = 0.5;
-                        if (w > 0) realVals[d] += w * factor;
-                    }
-                });
-                realVals = realVals.map(v => Number(v.toFixed(1)));
+            if (hasSharedReal) {
+                realVals = window.__latestAdjustedDailyReal.map(v => Number((v || 0).toFixed(1)));
             } else {
                 realVals = stats.daily.map((d) => {
                     const rw = d.combinedReal !== undefined ? d.combinedReal : (d.realWork !== undefined ? d.realWork : d.totalWork);
                     return Number((rw || 0).toFixed(1));
                 });
             }
+            const workVals = (Array.isArray(window.__latestAdjustedDailyWork) && window.__latestAdjustedDailyWork.length === realVals.length)
+                ? window.__latestAdjustedDailyWork
+                : realVals.map((_, i) => (stats && stats.daily && stats.daily[i]) ? stats.daily[i].totalWork : 0);
             const nonZeroVals = realVals.filter(v => v > 0);
             const allMin = nonZeroVals.length > 0 ? Math.min(...nonZeroVals) : 0;
             const allMax = nonZeroVals.length > 0 ? Math.max(...nonZeroVals) : 10;
@@ -11285,9 +11336,10 @@ function renderMasterIntegrationView() {
             }
 
             let chartHtml = '';
-            stats.daily.forEach((d, idx) => {
+            realVals.forEach((dispReal, idx) => {
                 const di = dates[idx];
-                const dispReal = realVals[idx];
+                if (!di) return;
+                const dWork = workVals[idx] !== undefined ? workVals[idx] : 0;
                 let pct = 5;
                 if (dispReal >= maxScale) {
                     pct = 100;
@@ -11312,12 +11364,12 @@ function renderMasterIntegrationView() {
 
                 const dayBadge = di.isHoliday ? '祝' : di.weekday;
                 chartHtml += `
-                    <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:3px;" title="${di.label} (${di.weekday})${di.isHoliday ? ' 祝日' : ''}: 合計実数 ${dispReal}名 (合計出勤人数 ${d.totalWork}名 / スケール: ${minScale}〜${maxScale}名)">
+                    <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:3px;" title="${di.label} (${di.weekday})${di.isHoliday ? ' 祝日' : ''}: 合計実数 ${dispReal}名 (合計出勤人数 ${dWork}名 / スケール: ${minScale}〜${maxScale}名)">
                         <span style="font-size:0.65rem; font-weight:700; color:#1e293b; white-space:nowrap;"><span style="font-size:0.55rem; color:#475569; font-weight:600;">実数</span>${dispReal}</span>
                         <div style="width:100%; background:#f1f5f9; height:120px; border-radius:4px; display:flex; align-items:flex-end; position:relative;">
                             <div style="width:100%; background:${barColor}; height:${pct}%; border-radius:4px; transition:height 0.3s;"></div>
                         </div>
-                        <span style="font-size:0.62rem; font-weight:700; color:${dayLabelColor}; white-space:nowrap;">${di.label || d.day}</span>
+                        <span style="font-size:0.62rem; font-weight:700; color:${dayLabelColor}; white-space:nowrap;">${di.label}</span>
                         <span style="font-size:0.62rem; color:${dayLabelColor};">${dayBadge}</span>
                     </div>
                 `;
