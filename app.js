@@ -8615,10 +8615,25 @@ function renderMasterIntegrationView() {
         // 全フロア合算集計用配列
         const grandTotal = new Array(numDays).fill(0);
         const grandReal = new Array(numDays).fill(0);
+        const grandFloorOffsets = new Array(numDays).fill(0);
         const grandEarly = new Array(numDays).fill(0);
         const grandLate = new Array(numDays).fill(0);
         const grandEve = new Array(numDays).fill(0);
         const grandH8 = new Array(numDays).fill(0);
+
+        // ★ ver.40.6: マスターテーブル補正（shift_schedule_master_global_offsets_...）を読み込み
+        const masterGlobalOffsets = new Array(numDays).fill(0);
+        try {
+            const rawGlobal = localStorage.getItem(`shift_schedule_master_global_offsets_${curStartDate}`);
+            if (rawGlobal) {
+                const gObj = JSON.parse(rawGlobal);
+                if (Array.isArray(gObj.offsets)) {
+                    for (let d = 0; d < numDays; d++) {
+                        masterGlobalOffsets[d] = Number(gObj.offsets[d]) || 0;
+                    }
+                }
+            }
+        } catch (e) {}
 
         // ★ マスターテーブル「勤務分析・平準化ダッシュボード」用の全フロアスタッフ統計集計用
         const allMasterStaffStats = [];
@@ -8876,24 +8891,24 @@ function renderMasterIntegrationView() {
 
                 orderedStaffList.forEach(item => {
                     const s = item.staff;
-                    if (s.isUnused || s.isZeroCount || s.isLongLeave) return;
+                    if (s.isUnused || s.isLongLeave) return;
                     const c = item.gridRow ? item.gridRow[d] : null;
                     const sym = (c && typeof c === 'object') ? (c.symbol || '') : (c || '');
                     if (!sym) return;
 
                     if (item.isHa) {
-                        if (isWorkSymbol(sym) && sym !== '研' && sym !== '張') {
+                        // ★ ver.40.6: ハーフマン（生活期からの応援）は各階テーブルと完全一致させ、実数(0.5/半休0.25)のみ加算（病棟出勤人数合計には加算しない）
+                        if (isWorkSymbol(sym) && sym !== '研' && sym !== '張' && sym !== '出' && sym !== '出張') {
                             dailyHaWork[d] += 0.5;
                             dailyFloorRealWork[d] += 0.5;
-                            dailyFloorHeadCount[d] += 1;
                         } else if (isHalfDuty(sym)) {
                             dailyHaWork[d] += 0.25;
                             dailyFloorRealWork[d] += 0.25;
-                            dailyFloorHeadCount[d] += 0.5;
                         }
                     } else {
                         const isHalfStaff = !!s.isHalf;
-                        const wVal = isHalfStaff ? 0.5 : 1.0;
+                        const wVal = s.isZeroCount ? 0 : (isHalfStaff ? 0.5 : 1.0);
+                        const headHalf = isHalfStaff ? 0.25 : 0.5;
 
                         if (sym === '早') {
                             dailyEarly[d]++;
@@ -8911,15 +8926,15 @@ function renderMasterIntegrationView() {
                             dailyH8[d]++;
                             dailyFloorRealWork[d] += wVal;
                             dailyFloorHeadCount[d] += 1;
-                        } else if (isWorkSymbol(sym) && sym !== '研' && sym !== '張') {
+                        } else if (isWorkSymbol(sym) && sym !== '研' && sym !== '張' && sym !== '出' && sym !== '出張') {
                             dailyFloorRealWork[d] += wVal;
                             dailyFloorHeadCount[d] += 1;
                         } else if (isHalfDuty(sym)) {
-                            dailyFloorRealWork[d] += (isHalfStaff ? 0.25 : 0.5);
-                            dailyFloorHeadCount[d] += 0.5;
+                            dailyFloorRealWork[d] += (s.isZeroCount ? 0 : (isHalfStaff ? 0.25 : 0.5));
+                            dailyFloorHeadCount[d] += headHalf;
                         }
 
-                        if (isWorkSymbol(sym) && sym !== '研' && sym !== '張') {
+                        if (isWorkSymbol(sym) && sym !== '研' && sym !== '張' && sym !== '出' && sym !== '出張') {
                             if (item.isST) dailyStWork[d] += wVal;
                             else if (item.sec === secPta) dailyPta[d] += wVal;
                             else if (item.sec === secOta) dailyOta[d] += wVal;
@@ -8929,14 +8944,18 @@ function renderMasterIntegrationView() {
                     }
                 });
 
-                const rCount = dailyFloorRealWork[d];
-                const hCount = dailyFloorHeadCount[d];
+                // ★ ver.40.6: 各階テーブル単体と100%完全一致させる計算式
+                // ・出勤人数合計: 実際の出勤人数そのまま（補正の二重加算は行わない）
+                // ・実数合計: 実際の出勤実働からプラス補正分を差し引く（案B・各階テーブルと同一）
+                const rawReal = Number(dailyFloorRealWork[d].toFixed(2));
+                const rCount = Number(((offset > 0) ? Math.max(0, rawReal - offset) : rawReal).toFixed(2));
+                const hCount = Number(dailyFloorHeadCount[d].toFixed(2));
                 dailyReal.push(rCount);
-                const displayTotal = hCount > 0 ? (hCount + (offset > 0 ? offset : 0)) : 0;
-                dailyTotal.push(displayTotal);
+                dailyTotal.push(hCount);
 
-                grandTotal[d] += displayTotal;
-                grandReal[d] += rCount;
+                grandFloorOffsets[d] = Math.round((grandFloorOffsets[d] + offset) * 10) / 10;
+                grandTotal[d] = Number((grandTotal[d] + hCount).toFixed(2));
+                grandReal[d] = Number((grandReal[d] + rCount).toFixed(2));
                 grandEarly[d] += dailyEarly[d];
                 grandLate[d] += dailyLate[d];
                 grandEve[d] += dailyEve[d];
@@ -9211,8 +9230,8 @@ function renderMasterIntegrationView() {
             // ★ 添付1・2準拠: 最下端STの下に当該フロアの集計部分を表示（展開時連動）！
             // 集計フッター行のリスト定義（先頭で計算した集計配列と100%完全連動）
             const floorFooterRows = [
-                { label: '出勤人数合計', vals: dailyFloorHeadCount, color: '#0f172a', bg: '#f1f5f9', bold: true },
-                { label: '実数合計', vals: dailyFloorRealWork, color: '#0369a1', bg: '#e2e8f0', bold: true },
+                { label: '出勤人数合計', vals: dailyTotal, color: '#0f172a', bg: '#f1f5f9', bold: true },
+                { label: '実数合計', vals: dailyReal, color: '#0369a1', bg: '#e2e8f0', bold: true },
                 { label: `${secPta} 実数`, vals: dailyPta, color: '#ea580c', bg: '#fffaf5', bold: false },
                 { label: `${secOta} 実数`, vals: dailyOta, color: '#ea580c', bg: '#fffaf5', bold: false },
                 { label: `${secPtb} 実数`, vals: dailyPtb, color: '#1d4ed8', bg: '#f5f8ff', bold: false },
@@ -9279,34 +9298,47 @@ function renderMasterIntegrationView() {
         });
 
         // ==========================================
-        // ★ ユーザー指示: マスターテーブル全館「集計」の表示変更（病棟6項目のみ厳選）
-        // 配置順序: 3階 → 南 → 集計 → 生活期
+        // ★ ver.40.6: マスターテーブル全館「病棟集計」（7項目：最終補正合計＋出勤人数・実数・早・遅・E・8時）
+        // ・(病棟)最終補正合計（各階補正の合計 ＋ マスターテーブル補正）
         // ・(病棟)出勤人数合計
-        // ・(病棟)実数合計
-        // ・(病棟)早（定数: 11名、文字色・背景色は勤務表セルと統一）
-        // ・(病棟)遅（定数: 5名、文字色・背景色は勤務表セルと統一）
-        // ・(病棟)E（定数: 8名、文字色・背景色は勤務表セルと統一）
-        // ・(病棟)8時（定数: 4名、文字色・背景色は勤務表セルと統一）
-        // ※項目のフォント色は黒（#0f172a）、罫線はみ出し解消（width:125px）
+        // ・(病棟)実数合計（各階補正＋マスターテーブル補正を加味）
         // ==========================================
-        // 1. (病棟)出勤人数合計
-        html += `<tr style="background:#f1f5f9; font-weight:700; border-top: 3px solid #334155;">
-            <th class="sticky-col-1" rowspan="6" style="background:#e2e8f0; color:#0f172a; font-size:1.05rem; font-weight:900; vertical-align:middle; text-align:center; border-right:1px solid #cbd5e1; width:44px; min-width:44px; max-width:44px; line-height:1.3;">
+        // 0. (病棟)最終補正合計
+        html += `<tr style="background:#f0f9ff; font-weight:700; border-top: 3px solid #334155;">
+            <th class="sticky-col-1" rowspan="7" style="background:#e2e8f0; color:#0f172a; font-size:1.05rem; font-weight:900; vertical-align:middle; text-align:center; border-right:1px solid #cbd5e1; width:44px; min-width:44px; max-width:44px; line-height:1.3;">
                 <div style="writing-mode: vertical-rl; text-orientation: upright; letter-spacing: 3px; margin: 0 auto; display: inline-block;">病棟集計</div>
             </th>
+            <td class="sticky-col-2" style="background:#f0f9ff; color:#0f172a !important; border-right:2px solid #475569; font-weight:800; font-size:0.85rem; width:125px; min-width:125px; max-width:125px; padding:2px 4px; white-space:nowrap;">(病棟)最終補正合計</td>`;
+        for (let d = 0; d < numDays; d++) {
+            const thickCls = getDayBorderClass(d);
+            const flOff = grandFloorOffsets[d] || 0;
+            const mOff = masterGlobalOffsets[d] || 0;
+            const finalOff = Math.round((flOff + mOff) * 10) / 10;
+            const offText = finalOff > 0 ? `+${finalOff}` : (finalOff < 0 ? `${finalOff}` : '±0');
+            const offColor = finalOff > 0 ? '#1d4ed8' : (finalOff < 0 ? '#dc2626' : '#64748b');
+            const offBg = finalOff > 0 ? '#dbeafe' : (finalOff < 0 ? '#fee2e2' : '#f8fafc');
+            const tip = `各階補正合計: ${flOff > 0 ? '+' + flOff : flOff} / マスター補正: ${mOff > 0 ? '+' + mOff : mOff} → 最終補正: ${offText}`;
+            html += `<td class="${thickCls} col-day-fixed" title="${tip}" style="width:52px; min-width:52px; max-width:52px; background:${offBg}; color:${offColor}; font-weight:800; font-size:0.88rem; border-bottom:1px solid #cbd5e1; text-align:center;">${offText}</td>`;
+        }
+        html += `<td colspan="9" style="background:#f0f9ff;"></td></tr>`;
+
+        // 1. (病棟)出勤人数合計
+        html += `<tr style="background:#f1f5f9; font-weight:700;">
             <td class="sticky-col-2" style="background:#f8fafc; color:#0f172a !important; border-right:2px solid #475569; font-weight:800; font-size:0.85rem; width:125px; min-width:125px; max-width:125px; padding:2px 4px; white-space:nowrap;">(病棟)出勤人数合計</td>`;
         for (let d = 0; d < numDays; d++) {
             const thickCls = getDayBorderClass(d);
-            html += `<td class="${thickCls} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; background:#f8fafc; color:#0f172a; font-weight:800; font-size:0.95rem; border-bottom:1px solid #cbd5e1; text-align:center;">${grandTotal[d]}</td>`;
+            html += `<td class="${thickCls} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; background:#f8fafc; color:#0f172a; font-weight:800; font-size:0.95rem; border-bottom:1px solid #cbd5e1; text-align:center;">${Number(grandTotal[d].toFixed(1))}</td>`;
         }
         html += `<td colspan="9" style="background:#f8fafc;"></td></tr>`;
 
-        // 2. (病棟)実数合計
+        // 2. (病棟)実数合計（各階補正＋マスターテーブル補正を加味）
         html += `<tr style="background:#f8fafc; font-weight:700;">
             <td class="sticky-col-2" style="background:#f8fafc; color:#0f172a !important; border-right:2px solid #475569; font-weight:800; font-size:0.85rem; width:125px; min-width:125px; max-width:125px; padding:2px 4px; white-space:nowrap;">(病棟)実数合計</td>`;
         for (let d = 0; d < numDays; d++) {
             const thickCls = getDayBorderClass(d);
-            html += `<td class="${thickCls} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; background:#f8fafc; color:#0f172a; font-weight:800; font-size:0.95rem; border-bottom:1px solid #cbd5e1; text-align:center;">${Number(grandReal[d].toFixed(1))}</td>`;
+            const mOff = masterGlobalOffsets[d] || 0;
+            const adjustedGrandReal = (mOff > 0) ? Math.max(0, grandReal[d] - mOff) : grandReal[d];
+            html += `<td class="${thickCls} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; background:#f8fafc; color:#0f172a; font-weight:800; font-size:0.95rem; border-bottom:1px solid #cbd5e1; text-align:center;">${Number(adjustedGrandReal.toFixed(1))}</td>`;
         }
         html += `<td colspan="9" style="background:#f8fafc;"></td></tr>`;
 
@@ -10309,6 +10341,7 @@ function renderMasterIntegrationView() {
                     globalOffsets[d] = Math.max(-20, Math.min(20, nextV));
                     refreshFinalRow(d);
                     saveMasterGlobalOffsets();
+                    if (typeof renderMasterIntegrationView === 'function') renderMasterIntegrationView();
                 });
             });
 

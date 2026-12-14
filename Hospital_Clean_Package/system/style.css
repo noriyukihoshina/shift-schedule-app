@@ -1032,17 +1032,20 @@ input:checked + .toggle-slider:before {
     width: 100% !important;
 }
 .day-offset-btn {
-    width: 13px !important;
+    width: 12px !important;
     height: 16px !important;
     font-size: 10px !important;
     line-height: 1 !important;
     padding: 0 !important;
+    flex-shrink: 0 !important;
 }
 .day-offset-val {
-    min-width: 20px !important;
-    font-size: 0.72rem !important;
+    min-width: 22px !important;
+    font-size: 0.68rem !important;
     font-weight: 700 !important;
     text-align: center !important;
+    padding: 0 !important;
+    white-space: nowrap !important;
 }
 
 .day-label {
@@ -1061,17 +1064,17 @@ input:checked + .toggle-slider:before {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 2px;
+    gap: 1px;
     background: #ffffff;
     border: 1px solid #cbd5e1;
     border-radius: 3px;
-    padding: 0 3px;
+    padding: 0 1px;
     box-shadow: 0 1px 1px rgba(0, 0, 0, 0.05);
     user-select: none;
-    font-size: 0.75rem;
+    font-size: 0.7rem;
     margin-top: 2px;
     height: 18px;
-    max-width: 46px;
+    max-width: 50px;
 }
 
 .day-offset-btn {
