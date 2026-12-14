@@ -6641,12 +6641,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const prevPad = includePrev7 ? '<td class="prev-col-cell border-thick-right" colspan="7" style="background:#f8fafc;"></td>' : '';
             let sHtml = '';
 
+            const combinedDailyWorkSum = Number((stats.daily.reduce((acc, d) => acc + (d.totalWork || 0), 0)).toFixed(1));
             sHtml += `<tr class="sticky-summary-row" style="background:#f8fafc; font-weight:bold;">
                 <th class="sticky-col-1 border-thick-right" colspan="2" style="background:#e2e8f0 !important; color:#0f172a;">出勤人数合計</th>${prevPad}`;
             for (let d = 0; d < NUM_DAYS; d++) {
                 sHtml += `<td class="${getDayBorderClass(d)} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:#1e293b; text-align:center;">${stats.daily[d].totalWork}</td>`;
             }
-            sHtml += `<td style="font-weight:700; color:#1e293b; text-align:center;">${totalWorkSum}</td>
+            sHtml += `<td style="font-weight:700; color:#1e293b; text-align:center;">${combinedDailyWorkSum}</td>
                 <td style="font-weight:700; color:#1e293b; text-align:center;">${totalOffSum}</td>
                 <td style="font-weight:800; color:#1e293b; text-align:center;">${totalPaidSum}</td>
                 <td style="font-weight:600; color:#1e293b; text-align:center;">${totalRefSum}</td>
@@ -9780,6 +9781,7 @@ function renderMasterIntegrationView() {
         const term = getTermInfo();
         const dates = term.dates || [];
         const activeTermDate = (isMaster && document.getElementById('masterTermSelect')?.value)
+            || document.getElementById('termSelect')?.value
             || document.getElementById('termStartDate')?.value
             || currentWorkingStartDate
             || (dates[0] ? dates[0].dateStr : '2026-04-01');
@@ -10186,6 +10188,7 @@ function renderMasterIntegrationView() {
         const term = getTermInfo();
         const dates = term.dates || [];
         const activeTermDate = (isMaster && document.getElementById('masterTermSelect')?.value)
+            || document.getElementById('termSelect')?.value
             || document.getElementById('termStartDate')?.value
             || currentWorkingStartDate
             || (dates[0] ? dates[0].dateStr : '2026-04-01');
@@ -10339,40 +10342,84 @@ function renderMasterIntegrationView() {
                 } catch (e) {}
             }
 
+            // ★ ver.40.3: ST連携データ（単体画面はメモリ上の linkedStStaffData を最優先、未ロード・マスター時は st_staff_master から floor 等を完全マージ！）
             let stStf = [], stGrd = null;
-            try {
-                const rawSt = localStorage.getItem(`shift_schedule_st_term_${activeTermDate}`);
-                if (rawSt) {
-                    const stObj = JSON.parse(rawSt);
-                    const allSt = stObj.staffList || [];
-                    const allStG = stObj.outputGrid || [];
-                    allSt.forEach((s, idx) => {
-                        if (!s.isUnused && s.floor && (s.floor === floorKey || s.floor.includes(floorKey))) {
-                            stStf.push(s);
-                            stGrd = stGrd || [];
-                            stGrd.push(allStG[idx] || []);
-                        }
-                    });
-                }
-            } catch (e) {}
+            if (useCurrentInMemory && linkedStStaffData && Array.isArray(linkedStStaffData.staffList) && linkedStStaffData.staffList.length > 0) {
+                stStf = linkedStStaffData.staffList;
+                stGrd = linkedStStaffData.grid || [];
+            } else {
+                try {
+                    let stMasterArr = [];
+                    try {
+                        const rawStM = localStorage.getItem('shift_schedule_st_staff_master');
+                        if (rawStM) stMasterArr = JSON.parse(rawStM) || [];
+                    } catch (e) {}
+                    if (!Array.isArray(stMasterArr) || stMasterArr.length === 0) {
+                        stMasterArr = (typeof DEFAULT_STAFF_MASTERS !== 'undefined' && Array.isArray(DEFAULT_STAFF_MASTERS.st)) ? DEFAULT_STAFF_MASTERS.st : [];
+                    }
+                    const rawSt = localStorage.getItem(`shift_schedule_st_term_${activeTermDate}`);
+                    if (rawSt) {
+                        const stObj = JSON.parse(rawSt);
+                        const allSt = (Array.isArray(stObj.staffList) && stObj.staffList.length > 0) ? stObj.staffList : stMasterArr;
+                        const allStG = stObj.outputGrid || [];
+                        allSt.forEach((rawS, idx) => {
+                            if (!rawS) return;
+                            const s = { ...rawS };
+                            const ms = stMasterArr.find(m => m && (m.id === s.id || m.name === s.name));
+                            if (ms) {
+                                if (!s.floor && ms.floor) s.floor = ms.floor;
+                                if (s.isHalf === undefined && ms.isHalf !== undefined) s.isHalf = ms.isHalf;
+                                if (s.isZeroCount === undefined && ms.isZeroCount !== undefined) s.isZeroCount = ms.isZeroCount;
+                                if (s.isUnused === undefined && ms.isUnused !== undefined) s.isUnused = ms.isUnused;
+                            }
+                            if (!s.isUnused && s.floor && (s.floor === floorKey || s.floor.includes(floorKey))) {
+                                stStf.push(s);
+                                stGrd = stGrd || [];
+                                stGrd.push(allStG[idx] || []);
+                            }
+                        });
+                    }
+                } catch (e) {}
+            }
 
+            // ★ ver.40.3: ハーフマン連携データ（単体画面はメモリ上の linkedLifeStaffData を最優先、マスター時は life_staff_master から haSection 等を完全マージ！）
             let haStf = [], haGrd = null;
             const haKey = floorKey === '1F' ? 'ハ1' : (floorKey === '2F' ? 'ハ2' : (floorKey === '3F' ? 'ハ3' : (floorKey === '南' ? 'ハ南' : '')));
-            try {
-                const rawLife = localStorage.getItem(`shift_schedule_life_term_${activeTermDate}`);
-                if (rawLife && haKey) {
-                    const lObj = JSON.parse(rawLife);
-                    const allL = lObj.staffList || [];
-                    const allLG = lObj.outputGrid || [];
-                    allL.forEach((s, idx) => {
-                        if (!s.isUnused && (s.haSection === haKey || (floorKey === '南' && s.haSection === 'ハ4'))) {
-                            haStf.push(s);
-                            haGrd = haGrd || [];
-                            haGrd.push(allLG[idx] || []);
-                        }
-                    });
-                }
-            } catch (e) {}
+            if (useCurrentInMemory && linkedLifeStaffData && Array.isArray(linkedLifeStaffData.staffList) && linkedLifeStaffData.staffList.length > 0) {
+                haStf = linkedLifeStaffData.staffList;
+                haGrd = linkedLifeStaffData.grid || [];
+            } else {
+                try {
+                    let lifeMasterArr = [];
+                    try {
+                        const rawLM = localStorage.getItem('shift_schedule_life_staff_master');
+                        if (rawLM) lifeMasterArr = JSON.parse(rawLM) || [];
+                    } catch (e) {}
+                    if (!Array.isArray(lifeMasterArr) || lifeMasterArr.length === 0) {
+                        lifeMasterArr = (typeof DEFAULT_STAFF_MASTERS !== 'undefined' && Array.isArray(DEFAULT_STAFF_MASTERS.life)) ? DEFAULT_STAFF_MASTERS.life : [];
+                    }
+                    const rawLife = localStorage.getItem(`shift_schedule_life_term_${activeTermDate}`);
+                    if (rawLife && haKey) {
+                        const lObj = JSON.parse(rawLife);
+                        const allL = (Array.isArray(lObj.staffList) && lObj.staffList.length > 0) ? lObj.staffList : lifeMasterArr;
+                        const allLG = lObj.outputGrid || [];
+                        allL.forEach((rawS, idx) => {
+                            if (!rawS) return;
+                            const s = { ...rawS };
+                            const ms = lifeMasterArr.find(m => m && (m.id === s.id || m.name === s.name));
+                            if (ms) {
+                                if (!s.haSection && ms.haSection) s.haSection = ms.haSection;
+                                if (s.isUnused === undefined && ms.isUnused !== undefined) s.isUnused = ms.isUnused;
+                            }
+                            if (!s.isUnused && (s.haSection === haKey || (floorKey === '南' && s.haSection === 'ハ4'))) {
+                                haStf.push(s);
+                                haGrd = haGrd || [];
+                                haGrd.push(allLG[idx] || []);
+                            }
+                        });
+                    }
+                } catch (e) {}
+            }
 
             const dailyWork = new Array(NUM_DAYS).fill(0);
             const dailyReal = new Array(NUM_DAYS).fill(0);
@@ -10428,7 +10475,8 @@ function renderMasterIntegrationView() {
                         let w = 0;
                         if (isWorkSymbol(sym) && sym !== '出' && sym !== '出張') w = 1.0;
                         else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○' || sym === '〇/休' || sym === '休/〇' || sym === '〇/有' || sym === '有/〇') w = 0.5;
-                        if (w > 0) { dailyWork[d] += w; dailyReal[d] += w * 0.5; }
+                        // ★ ver.40.3: ハーフマン（生活期からの応援）は③人数修正の上部集計と完全一致させ、実数(0.5)のみ加算（病棟の出勤人数合計には加算しない）
+                        if (w > 0) { dailyReal[d] += w * 0.5; }
                     }
                 });
             }

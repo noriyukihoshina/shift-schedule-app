@@ -7595,6 +7595,33 @@ function validateScheduleGrid(grid, staffList, options = {}) {
         }
         for (let d = 0; d < numDays; d++) sequence.push(getSym(s, d));
 
+        // C-1. 連続出勤チェック（通常: 最大5連勤、allow6Consec: 最大6連勤。休日記号[休・有・特・リフ・半休]でリセット）
+        let workStreakArr = [];
+        for (let idx = 0; idx < sequence.length; idx++) {
+            const sym = sequence[idx];
+            if (sym !== '' && isWorkSymbol(sym)) {
+                workStreakArr.push(idx);
+                if (workStreakArr.length > maxAllowed) {
+                    const sIdxSeq = workStreakArr[0];
+                    const eIdxSeq = idx;
+                    const sLabel = sIdxSeq < pLen ? `前${pLen - sIdxSeq}日` : formatDateLabel(sIdxSeq - pLen);
+                    const eLabel = eIdxSeq < pLen ? `前${pLen - eIdxSeq}日` : formatDateLabel(eIdxSeq - pLen);
+                    const ruleMsg = staff.allow6Consec ? '6連勤許可（7連勤以上は不可）' : '最大5連勤（6連勤以上は不可）';
+                    const cellReason = `最大${maxAllowed}連勤を超過しています（${workStreakArr.length}連勤は不可）`;
+                    errors.push(`【スタッフ No.${staff.id} ${staff.name}】${sLabel}〜${eLabel}で${workStreakArr.length}連勤となっています（要件: ${ruleMsg}）。`);
+                    workStreakArr.forEach(seqDay => {
+                        if (seqDay >= pLen) {
+                            addConflict(s, seqDay - pLen, cellReason);
+                        }
+                    });
+                }
+            } else {
+                workStreakArr = [];
+            }
+        }
+
+        // C-2. 公休間隔チェック（ver.40.3: 全スタッフ共通で公休と公休の間は6日までOK、7日以上連続でエラー。有休・特休・リフではリセットしない）
+        const MAX_PUBLIC_OFF_INTERVAL = 6;
         let nonOffStreak = [];
         for (let idx = 0; idx < sequence.length; idx++) {
             const sym = sequence[idx];
@@ -7602,17 +7629,13 @@ function validateScheduleGrid(grid, staffList, options = {}) {
                 nonOffStreak = [];
             } else if (!isFullOffSymbol(sym)) {
                 nonOffStreak.push(idx);
-                if (nonOffStreak.length > maxAllowed) {
+                if (nonOffStreak.length > MAX_PUBLIC_OFF_INTERVAL) {
                     const sIdxSeq = nonOffStreak[0];
                     const eIdxSeq = idx;
                     const sLabel = sIdxSeq < pLen ? `前${pLen - sIdxSeq}日` : formatDateLabel(sIdxSeq - pLen);
                     const eLabel = eIdxSeq < pLen ? `前${pLen - eIdxSeq}日` : formatDateLabel(eIdxSeq - pLen);
-                    const ruleMsg = staff.allow6Consec ? '6連勤許可（7日以上連続は不可）' : '最大5連勤（6日以上連続は不可）';
-                    const isAllWork = nonOffStreak.every(seqDay => isWorkSymbol(sequence[seqDay]));
-                    const cellReason = isAllWork
-                        ? `最大${maxAllowed}連勤を超過しています（${nonOffStreak.length}連勤は不可）`
-                        : `公休間隔が上限(${maxAllowed}日)を超えています（公休なし${nonOffStreak.length}日連続）`;
-                    errors.push(`【スタッフ No.${staff.id} ${staff.name}】${sLabel}〜${eLabel}で${isAllWork ? `${nonOffStreak.length}連勤` : `公休なし${nonOffStreak.length}日連続`}となっています（要件: ${ruleMsg}）。`);
+                    const cellReason = `公休間隔が上限(${MAX_PUBLIC_OFF_INTERVAL}日)を超えています（公休なし${nonOffStreak.length}日連続）`;
+                    errors.push(`【スタッフ No.${staff.id} ${staff.name}】${sLabel}〜${eLabel}で公休なし${nonOffStreak.length}日連続となっています（要件: 公休と公休の間は最大${MAX_PUBLIC_OFF_INTERVAL}日以内、7日以上不可）。`);
                     nonOffStreak.forEach(seqDay => {
                         if (seqDay >= pLen) {
                             addConflict(s, seqDay - pLen, cellReason);
