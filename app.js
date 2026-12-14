@@ -7173,14 +7173,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
 
+            // ★ 週休2日チェック（6連勤可OFFのスタッフのみ、出張・半休除き各週5勤以内）
             let weekValid = true;
-            if (term.weekSpans) {
-                for (const wSpan of term.weekSpans) {
+            const masterWeekSpans = (typeof getSunToSatWeekSpans === 'function') ? getSunToSatWeekSpans(term.dates, numDays) : (term.weekSpans || []);
+            if (!st.allow6Consec && masterWeekSpans.length > 0) {
+                for (const wSpan of masterWeekSpans) {
                     let wWork = 0;
                     for (const wd of wSpan) {
                         const c = fl.grid[s][wd];
                         const sym = (c && typeof c === 'object') ? (c.symbol || '') : (c || '');
-                        if (isWorkSymbol(sym)) wWork++;
+                        if (isWorkSymbol(sym) && sym !== SYMBOLS.TRIP && !isHalfDuty(sym)) wWork++;
                     }
                     if (wWork > 5) { weekValid = false; break; }
                 }
@@ -7272,7 +7274,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // -------------------------------------------------------------------------
-    // 2. 単体フロア（1階〜南、ST）: 平日ブレ最小化 / 休日ブレ最小化 / STブレ最小化
+    // 2. 単体フロア（1階〜南、ST）: 平日ブレ最小化 / 休日ブレ最小化 / STブレ最小化（ver.40.4 多段探索エンジン）
     // -------------------------------------------------------------------------
     function executeSingleFloorBalance(mode) {
         // mode: 'weekday' | 'weekend' | 'all' (ST用)
@@ -7281,7 +7283,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const isAll = (mode === 'all');
         const modeTitle = isAll ? 'ブレ最小化' : (isWeekday ? '平日ブレ最小化' : '休日ブレ最小化');
 
-        const curStartDate = document.getElementById('termStartDate')?.value || currentWorkingStartDate || '2026-04-01';
+        const curStartDate = document.getElementById('termSelect')?.value || document.getElementById('termStartDate')?.value || currentWorkingStartDate || '2026-04-01';
         const term = getTermInfo(curStartDate);
         const numDays = term.dates.length;
 
@@ -7313,146 +7315,407 @@ document.addEventListener('DOMContentLoaded', () => {
 
         pushHistory(); // ★ ver.37.6: ブレ最小化実行前の状態を履歴記録（「↩ 戻る」対応）
 
-        function getDailyReal(d) {
-            let r = 0;
-            staffList.forEach((st, s) => {
-                if (st.isUnused) return;
-                const cell = targetGrid[s] ? targetGrid[s][d] : null;
-                const sym = (cell && typeof cell === 'object') ? (cell.symbol || '') : (cell || '');
-                if (isWorkSymbol(sym)) {
-                    let w = 1.0;
-                    if (st.isZeroCount || sym === '出張') w = 0.0;
-                    else if (st.isHalf || sym.includes('/')) w = 0.5;
-                    r += w;
-                }
-            });
-            return r;
+        // ★ ver.40.4: 連携ST実数・ハーフマン実数・日別補正を正確に加味した基準負荷を使用
+        const linkedStWorkArr = (!isST && !isLife && typeof getLinkedSTDailyWork === 'function') ? getLinkedSTDailyWork() : null;
+        const linkedLifeWorkArr = (!isST && !isLife && typeof getLinkedLifeDailyWork === 'function') ? getLinkedLifeDailyWork() : null;
+
+        const baseExternal = new Array(numDays).fill(0);
+        for (let d = 0; d < numDays; d++) {
+            const stW = (linkedStWorkArr && linkedStWorkArr[d]) ? linkedStWorkArr[d] : 0;
+            const haW = (linkedLifeWorkArr && linkedLifeWorkArr[d]) ? linkedLifeWorkArr[d] : 0;
+            const offVal = (typeof dayOffsets !== 'undefined' && dayOffsets && dayOffsets[d]) ? dayOffsets[d] : 0;
+            baseExternal[d] = stW + haW - offVal;
         }
 
-        function canSwapStaff(s, workD, offD) {
-            const st = staffList[s];
-            if (st.isUnused || st.isSectionChief) return false;
+        const staffWeights = staffList.map(st => {
+            if (!st || st.isUnused || st.isZeroCount) return 0;
+            return st.isHalf ? 0.5 : 1.0;
+        });
 
-            const cellWork = targetGrid[s][workD];
-            const cellOff = targetGrid[s][offD];
-            const symWork = (cellWork && typeof cellWork === 'object') ? cellWork.symbol : (cellWork || '');
-            const symOff = (cellOff && typeof cellOff === 'object') ? cellOff.symbol : (cellOff || '');
+        function getCellSym(cell) {
+            return (cell && typeof cell === 'object') ? (cell.symbol || '') : (cell || '');
+        }
 
-            // 出勤記号（○ または STの早番）と公休（休）のスワップ
-            const isValidWork = (symWork === SYMBOLS.WORK || symWork === '〇' || (isST && symWork === '早'));
-            if (!isValidWork || symOff !== SYMBOLS.OFF) return false;
-            if (cellWork.isFixed || cellOff.isFixed) return false;
-
-            // 特殊勤務翌日休の保護
-            if (workD > 0) {
-                const prevW = targetGrid[s][workD - 1] ? (targetGrid[s][workD - 1].symbol || targetGrid[s][workD - 1]) : '';
-                if (isRestrictedSpecial(prevW)) return false;
-            }
-            if (offD > 0) {
-                const prevO = targetGrid[s][offD - 1] ? (targetGrid[s][offD - 1].symbol || targetGrid[s][offD - 1]) : '';
-                if (isRestrictedSpecial(prevO)) return false;
-            }
-
-            // スケ可保護
-            if (st.canSched) {
-                let schedCountWork = 0;
-                staffList.forEach((oS, oIdx) => {
-                    if (oIdx !== s && !oS.isUnused && oS.canSched) {
-                        const oSym = targetGrid[oIdx][workD] ? (targetGrid[oIdx][workD].symbol || targetGrid[oIdx][workD]) : '';
-                        if (isWorkSymbol(oSym)) schedCountWork++;
-                    }
-                });
-                if (schedCountWork < 2) return false;
-            }
-
-            // 仮想スワップして検証
-            targetGrid[s][workD] = { symbol: SYMBOLS.OFF, isFixed: false };
-            targetGrid[s][offD] = { symbol: SYMBOLS.WORK, isFixed: false };
-
-            // 1. 公休間隔6日以内チェック
-            const intervalOk = checkPureOffIntervalForStaff(targetGrid, s, numDays, st);
-            if (!intervalOk) {
-                targetGrid[s][workD] = cellWork;
-                targetGrid[s][offD] = cellOff;
-                return false;
-            }
-
-            // 2. 連勤・週休チェック
-            const simSeq = [];
-            if (st.prevDays) {
-                for (let p = 0; p < st.prevDays.length; p++) simSeq.push(st.prevDays[p]);
-            }
+        function computeLoadsFromGrid(grid) {
+            const loads = new Array(numDays).fill(0);
             for (let d = 0; d < numDays; d++) {
-                const c = targetGrid[s][d];
-                simSeq.push((c && typeof c === 'object') ? (c.symbol || '') : (c || ''));
+                let r = baseExternal[d];
+                for (let s = 0; s < staffList.length; s++) {
+                    const wBase = staffWeights[s];
+                    if (wBase <= 0) continue;
+                    const sym = getCellSym(grid[s] ? grid[s][d] : null);
+                    if (isWorkSymbol(sym) && sym !== '出張' && sym !== '出') {
+                        r += wBase;
+                    } else if (isHalfDuty(sym)) {
+                        r += wBase * 0.5;
+                    }
+                }
+                loads[d] = Math.round(r * 100) / 100;
+            }
+            return loads;
+        }
+
+        function evalScore(loads) {
+            let maxV = -Infinity, minV = Infinity, sum = 0;
+            for (let i = 0; i < targetDays.length; i++) {
+                const v = loads[targetDays[i]];
+                if (v > maxV) maxV = v;
+                if (v < minV) minV = v;
+                sum += v;
+            }
+            const avg = sum / targetDays.length;
+            let variance = 0;
+            for (let i = 0; i < targetDays.length; i++) {
+                const diff = loads[targetDays[i]] - avg;
+                variance += diff * diff;
+            }
+            return {
+                spread: Math.round((maxV - minV) * 100) / 100,
+                variance: Math.round(variance * 10000) / 10000,
+                max: maxV,
+                min: minV
+            };
+        }
+
+        function isBetterScore(a, b) {
+            if (a.spread < b.spread - 0.001) return true;
+            if (a.spread > b.spread + 0.001) return false;
+            return a.variance < b.variance - 0.005;
+        }
+
+        function cloneGrid(grid) {
+            return grid.map(row => row.map(c => (c && typeof c === 'object') ? { ...c } : c));
+        }
+
+        function shuffleCopy(arr) {
+            const a = arr.slice();
+            for (let i = a.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+            }
+            return a;
+        }
+
+        // ★ ver.40.4: 仕様書全ハード制約（公休間隔6日・連勤上限・週休2日[6連勤可OFF]・5連勤後2連休・特殊勤務翌日休・1勤特殊勤務禁止）を厳密検証
+        const balanceWeekSpans = (typeof getSunToSatWeekSpans === 'function') ? getSunToSatWeekSpans(term.dates, numDays) : (term.weekSpans || []);
+        function isStaffRowValid(grid, s) {
+            const st = staffList[s];
+            if (!checkPureOffIntervalForStaff(grid, s, numDays, st)) return false;
+
+            // 週休2日チェック（6連勤可OFFのスタッフは日〜土の各週で出勤5日以内・出張/半休除く）
+            if (!st.allow6Consec && balanceWeekSpans.length > 0) {
+                for (const wSpan of balanceWeekSpans) {
+                    let wWork = 0;
+                    for (const wd of wSpan) {
+                        const sym = getCellSym(grid[s][wd]);
+                        if (sym && isWorkSymbol(sym) && sym !== SYMBOLS.TRIP && !isHalfDuty(sym)) wWork++;
+                    }
+                    if (wWork > 5) return false;
+                }
             }
 
-            let maxConsec = st.allow6Consec ? 6 : 5;
+            const simSeq = [];
+            if (st.prevDays && Array.isArray(st.prevDays)) {
+                for (let p = 0; p < st.prevDays.length; p++) simSeq.push(st.prevDays[p] || '');
+            }
+            const prevLen = simSeq.length;
+            for (let d = 0; d < numDays; d++) {
+                simSeq.push(getCellSym(grid[s][d]));
+            }
+
+            const maxConsec = st.allow6Consec ? 6 : 5;
             let consec = 0;
-            let consecValid = true;
-            for (let idx = 0; idx < simSeq.length; idx++) {
-                if (isWorkSymbol(simSeq[idx])) {
+            for (let i = 0; i < simSeq.length; i++) {
+                const sym = simSeq[i];
+                const isW = isWorkSymbol(sym);
+                if (isW) {
                     consec++;
-                    if (consec > maxConsec) { consecValid = false; break; }
+                    if (consec > maxConsec) return false;
+                    // 特殊勤務翌日休日保護（係長除く）
+                    if (!st.isSectionChief && isRestrictedSpecial(sym) && i + 1 < simSeq.length) {
+                        if (isWorkSymbol(simSeq[i + 1])) return false;
+                    }
+                    // 1勤時の特殊勤務禁止（前後とも非出勤の単独出勤日に早・遅・E・ハヤ・オソ・イブは不可）
+                    if (i >= prevLen && isRestrictedSpecial(sym)) {
+                        const prevIsWork = (i > 0) ? isWorkSymbol(simSeq[i - 1]) : true;
+                        const nextIsWork = (i + 1 < simSeq.length) ? isWorkSymbol(simSeq[i + 1]) : true;
+                        if (!prevIsWork && !nextIsWork) return false;
+                    }
                 } else {
+                    // 5連勤直後の単休禁止（ちょうど5連勤して6日目が休日なのに7日目が出勤）
+                    if (consec === 5 && i >= prevLen) {
+                        if (i + 1 < simSeq.length && isWorkSymbol(simSeq[i + 1])) {
+                            return false;
+                        }
+                    }
                     consec = 0;
                 }
             }
-
-            let weekValid = true;
-            if (term.weekSpans) {
-                for (const wSpan of term.weekSpans) {
-                    let wWork = 0;
-                    for (const wd of wSpan) {
-                        const c = targetGrid[s][wd];
-                        const sym = (c && typeof c === 'object') ? (c.symbol || '') : (c || '');
-                        if (isWorkSymbol(sym)) wWork++;
-                    }
-                    if (wWork > 5) { weekValid = false; break; }
-                }
-            }
-
-            // 元に戻す
-            targetGrid[s][workD] = cellWork;
-            targetGrid[s][offD] = cellOff;
-
-            return consecValid && weekValid;
+            return true;
         }
 
-        let totalSwaps = 0;
-        const maxIter = 40;
+        function canSwapStaffOnGrid(grid, s, workD, offD) {
+            const st = staffList[s];
+            if (!st || st.isUnused || st.isSectionChief || staffWeights[s] <= 0) return false;
 
-        for (let iter = 0; iter < maxIter; iter++) {
-            const loads = targetDays.map(d => ({ day: d, load: getDailyReal(d) }));
-            loads.sort((a, b) => b.load - a.load);
+            const cellWork = grid[s][workD];
+            const cellOff = grid[s][offD];
+            const symWork = getCellSym(cellWork);
+            const symOff = getCellSym(cellOff);
 
-            const maxItem = loads[0];
-            const minItem = loads[loads.length - 1];
+            const isValidWork = (symWork === SYMBOLS.WORK || symWork === '〇' || (isST && symWork === '早'));
+            if (!isValidWork || symOff !== SYMBOLS.OFF) return false;
+            if ((cellWork && cellWork.isFixed) || (cellOff && cellOff.isFixed)) return false;
 
-            if (maxItem.load - minItem.load <= 0.6) break;
-
-            let swapped = false;
-            for (let h = 0; h < Math.min(3, loads.length); h++) {
-                const maxD = loads[h].day;
-                for (let l = loads.length - 1; l >= Math.max(0, loads.length - 3); l--) {
-                    const minD = loads[l].day;
-                    if (loads[h].load - loads[l].load <= 0.6) continue;
-
-                    for (let s = 0; s < staffList.length; s++) {
-                        if (canSwapStaff(s, maxD, minD)) {
-                            const origSym = (targetGrid[s][maxD] && targetGrid[s][maxD].symbol) || SYMBOLS.WORK;
-                            targetGrid[s][maxD] = { symbol: SYMBOLS.OFF, isFixed: false };
-                            targetGrid[s][minD] = { symbol: origSym, isFixed: false };
-                            totalSwaps++;
-                            swapped = true;
-                            break;
-                        }
+            // 一般病棟: スケ可ON日勤「○」>=2、役職>=2、専従>=3 の毎日属性保護
+            if (!isST && !isLife) {
+                if (st.canSched) {
+                    let schedCount = 0;
+                    for (let o = 0; o < staffList.length; o++) {
+                        if (o === s || !staffList[o] || staffList[o].isUnused || !staffList[o].canSched) continue;
+                        const oSym = getCellSym(grid[o][workD]);
+                        if (oSym === SYMBOLS.WORK || oSym === '〇') schedCount++;
                     }
-                    if (swapped) break;
+                    if (schedCount < 2) return false;
                 }
-                if (swapped) break;
+                if (st.isRole) {
+                    let roleCount = 0;
+                    for (let o = 0; o < staffList.length; o++) {
+                        if (o === s || !staffList[o] || staffList[o].isUnused || !staffList[o].isRole) continue;
+                        const oSym = getCellSym(grid[o][workD]);
+                        if (isWorkSymbol(oSym) && oSym !== SYMBOLS.TRIP) roleCount++;
+                    }
+                    if (roleCount < 2) return false;
+                }
+                if (st.isDedicated) {
+                    let dedCount = 0;
+                    for (let o = 0; o < staffList.length; o++) {
+                        if (o === s || !staffList[o] || staffList[o].isUnused || !staffList[o].isDedicated) continue;
+                        const oSym = getCellSym(grid[o][workD]);
+                        if (isWorkSymbol(oSym) && oSym !== SYMBOLS.TRIP) dedCount++;
+                    }
+                    if (dedCount < 3) return false;
+                }
             }
-            if (!swapped) break;
+
+            // 仮スワップして行全体の全ハード制約を検証
+            grid[s][workD] = { symbol: SYMBOLS.OFF, isFixed: false };
+            grid[s][offD] = { symbol: symWork, isFixed: false };
+            const ok = isStaffRowValid(grid, s);
+            grid[s][workD] = cellWork;
+            grid[s][offD] = cellOff;
+            return ok;
+        }
+
+        function applySwap(grid, loads, s, workD, offD) {
+            const symWork = getCellSym(grid[s][workD]) || SYMBOLS.WORK;
+            const w = staffWeights[s];
+            grid[s][workD] = { symbol: SYMBOLS.OFF, isFixed: false };
+            grid[s][offD] = { symbol: symWork, isFixed: false };
+            loads[workD] = Math.round((loads[workD] - w) * 100) / 100;
+            loads[offD] = Math.round((loads[offD] + w) * 100) / 100;
+        }
+
+        const staffIndices = [];
+        for (let s = 0; s < staffList.length; s++) {
+            if (staffList[s] && !staffList[s].isUnused && !staffList[s].isSectionChief && staffWeights[s] > 0) {
+                staffIndices.push(s);
+            }
+        }
+
+        // Stage 1: 全対象日ペアの1手直接スワップ（分散・ブレ幅を確実に減少させる最良手を反復）
+        function runGreedy1Step(grid, loads) {
+            let swaps = 0;
+            for (let iter = 0; iter < 150; iter++) {
+                const curScore = evalScore(loads);
+                if (curScore.spread <= 0.5) break;
+
+                const sorted = targetDays.map(d => ({ d, v: loads[d] })).sort((a, b) => b.v - a.v);
+                let bestMove = null;
+                let bestNextScore = curScore;
+
+                const randStaff = shuffleCopy(staffIndices);
+
+                for (let hi = 0; hi < sorted.length; hi++) {
+                    const highD = sorted[hi].d;
+                    const highV = sorted[hi].v;
+                    for (let li = sorted.length - 1; li > hi; li--) {
+                        const lowD = sorted[li].d;
+                        const lowV = sorted[li].v;
+                        const diff = highV - lowV;
+                        if (diff < 0.5) break;
+
+                        for (let si = 0; si < randStaff.length; si++) {
+                            const s = randStaff[si];
+                            const w = staffWeights[s];
+                            if (diff <= w + 0.001 && Math.abs(diff - w) > 0.001) {
+                                // 例: diff=0.5 に対して w=1.0 は逆転して悪化するのでスキップ
+                                if (diff < w) continue;
+                            }
+                            if (diff <= w && curScore.spread <= w) continue;
+
+                            // 事前スコア計算（高速化）
+                            const origH = loads[highD], origL = loads[lowD];
+                            loads[highD] = Math.round((origH - w) * 100) / 100;
+                            loads[lowD] = Math.round((origL + w) * 100) / 100;
+                            const nextScore = evalScore(loads);
+                            loads[highD] = origH;
+                            loads[lowD] = origL;
+
+                            if (!isBetterScore(nextScore, bestNextScore)) continue;
+                            if (!canSwapStaffOnGrid(grid, s, highD, lowD)) continue;
+
+                            bestNextScore = nextScore;
+                            bestMove = { s, highD, lowD };
+                            if (nextScore.spread < curScore.spread - 0.001) break;
+                        }
+                        if (bestMove && bestNextScore.spread < curScore.spread - 0.001) break;
+                    }
+                    if (bestMove && bestNextScore.spread < curScore.spread - 0.001) break;
+                }
+
+                if (!bestMove) break;
+                applySwap(grid, loads, bestMove.s, bestMove.highD, bestMove.lowD);
+                swaps++;
+            }
+            return swaps;
+        }
+
+        // Stage 2: 2手チェーン探索（中継日 midD を介した2名連動スワップで局所解を突破）
+        function run2StepChain(grid, loads) {
+            let swaps = 0;
+            for (let iter = 0; iter < 40; iter++) {
+                const curScore = evalScore(loads);
+                if (curScore.spread <= 0.5) break;
+
+                const highDays = targetDays.filter(d => loads[d] >= curScore.max - 0.51).sort((a, b) => loads[b] - loads[a]);
+                const lowDays = targetDays.filter(d => loads[d] <= curScore.min + 0.51).sort((a, b) => loads[a] - loads[b]);
+                const midDays = shuffleCopy(targetDays);
+                const randStaff = shuffleCopy(staffIndices);
+
+                let moved = false;
+                for (const highD of highDays) {
+                    for (const lowD of lowDays) {
+                        if (highD === lowD) continue;
+                        const diff = loads[highD] - loads[lowD];
+                        if (diff < 1.0) continue;
+
+                        for (const midD of midDays) {
+                            if (midD === highD || midD === lowD) continue;
+
+                            // s1: highD(出勤) -> midD(公休) に移せる候補
+                            let cand1 = -1;
+                            for (const s1 of randStaff) {
+                                if (staffWeights[s1] <= diff && canSwapStaffOnGrid(grid, s1, highD, midD)) {
+                                    cand1 = s1;
+                                    break;
+                                }
+                            }
+                            if (cand1 < 0) continue;
+
+                            const w = staffWeights[cand1];
+                            // s2: midD(出勤) -> lowD(公休) に同じウェイトで移せる別スタッフ
+                            let cand2 = -1;
+                            for (const s2 of randStaff) {
+                                if (s2 === cand1) continue;
+                                if (Math.abs(staffWeights[s2] - w) > 0.001) continue;
+                                if (canSwapStaffOnGrid(grid, s2, midD, lowD)) {
+                                    cand2 = s2;
+                                    break;
+                                }
+                            }
+                            if (cand2 < 0) continue;
+
+                            // 2手同時実行で midD は不変、highD - w、lowD + w
+                            const origH = loads[highD], origL = loads[lowD];
+                            loads[highD] = Math.round((origH - w) * 100) / 100;
+                            loads[lowD] = Math.round((origL + w) * 100) / 100;
+                            const nextScore = evalScore(loads);
+                            loads[highD] = origH;
+                            loads[lowD] = origL;
+
+                            if (isBetterScore(nextScore, curScore)) {
+                                applySwap(grid, loads, cand1, highD, midD);
+                                applySwap(grid, loads, cand2, midD, lowD);
+                                swaps += 2;
+                                moved = true;
+                                break;
+                            }
+                        }
+                        if (moved) break;
+                    }
+                    if (moved) break;
+                }
+                if (!moved) break;
+            }
+            return swaps;
+        }
+
+        // 初期状態の評価
+        const initLoads = computeLoadsFromGrid(targetGrid);
+        const initScore = evalScore(initLoads);
+
+        let workGrid = cloneGrid(targetGrid);
+        let workLoads = initLoads.slice();
+        let totalSwaps = 0;
+
+        // 初期圧縮（Stage 1 -> Stage 2 -> Stage 1）
+        totalSwaps += runGreedy1Step(workGrid, workLoads);
+        totalSwaps += run2StepChain(workGrid, workLoads);
+        totalSwaps += runGreedy1Step(workGrid, workLoads);
+
+        let bestGrid = cloneGrid(workGrid);
+        let bestLoads = workLoads.slice();
+        let bestScore = evalScore(bestLoads);
+
+        // Stage 3: プラトー解放＆再圧縮（最大15ラウンド、2回目以降の押下でも別解からさらに改善）
+        const maxKickRounds = (bestScore.spread > 0.5) ? 15 : 0;
+        for (let round = 0; round < maxKickRounds; round++) {
+            if (bestScore.spread <= 0.5) break;
+
+            const trialGrid = cloneGrid(bestGrid);
+            const trialLoads = bestLoads.slice();
+            let kicked = 0;
+            const kickTarget = 4 + (round % 5); // 4〜8手の安全な横移動で詰まりをほぐす
+
+            for (let attempt = 0; attempt < 120 && kicked < kickTarget; attempt++) {
+                const s = staffIndices[Math.floor(Math.random() * staffIndices.length)];
+                const d1 = targetDays[Math.floor(Math.random() * targetDays.length)];
+                const d2 = targetDays[Math.floor(Math.random() * targetDays.length)];
+                if (d1 === d2) continue;
+
+                const w = staffWeights[s];
+                // 横移動でブレ幅が過度に広がらない範囲（+1.0以内）に抑える
+                const afterH = trialLoads[d1] - w;
+                const afterL = trialLoads[d2] + w;
+                if (afterL > bestScore.max + 1.0 || afterH < bestScore.min - 1.0) continue;
+
+                if (canSwapStaffOnGrid(trialGrid, s, d1, d2)) {
+                    applySwap(trialGrid, trialLoads, s, d1, d2);
+                    kicked++;
+                }
+            }
+            if (kicked === 0) continue;
+
+            const s1 = runGreedy1Step(trialGrid, trialLoads);
+            const s2 = run2StepChain(trialGrid, trialLoads);
+            const s3 = runGreedy1Step(trialGrid, trialLoads);
+            const trialScore = evalScore(trialLoads);
+
+            if (isBetterScore(trialScore, bestScore)) {
+                bestGrid = trialGrid;
+                bestLoads = trialLoads;
+                bestScore = trialScore;
+                totalSwaps += kicked + s1 + s2 + s3;
+            }
+        }
+
+        // 最良解を targetGrid に反映（改善があった場合のみ）
+        const improved = isBetterScore(bestScore, initScore);
+        if (improved) {
+            for (let s = 0; s < bestGrid.length; s++) {
+                targetGrid[s] = bestGrid[s];
+            }
         }
 
         const updatedStats = calculateGridStats(targetGrid);
@@ -7470,10 +7733,10 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         saveCurrentTermToStorage();
 
-        if (totalSwaps > 0) {
-            showToast(`⚡ ${modeTitle}を実施しました（計 ${totalSwaps} 箇所の公休を安全微調整）`);
+        if (improved) {
+            showToast(`⚡ ${modeTitle}: ブレ幅 ${initScore.spread} → ${bestScore.spread} に改善！（制約厳守・実数 ${bestScore.min}〜${bestScore.max}）`);
         } else {
-            showToast(`✅ すでに${modeTitle}は最小ブレ（均等状態）に保たれています`);
+            showToast(`✅ ${modeTitle}: 制約厳守の範囲で最小ブレ（ブレ幅 ${bestScore.spread}・実数 ${bestScore.min}〜${bestScore.max}）に到達しています`);
         }
     }
 
@@ -7551,14 +7814,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
 
-            // 2. 週休2日チェック
+            // 2. 週休2日チェック（6連勤可OFFのスタッフのみ、出張・半休除き各週5勤以内）
             let weekValid = true;
-            if (term.weekSpans) {
-                for (const wSpan of term.weekSpans) {
+            const stWeekSpans = (typeof getSunToSatWeekSpans === 'function') ? getSunToSatWeekSpans(term.dates, numDays) : (term.weekSpans || []);
+            if (!st.allow6Consec && stWeekSpans.length > 0) {
+                for (const wSpan of stWeekSpans) {
                     let wWork = 0;
                     for (const wd of wSpan) {
                         const sym = (targetGrid[s][wd] && targetGrid[s][wd].symbol) || '';
-                        if (isWorkSymbol(sym)) wWork++;
+                        if (isWorkSymbol(sym) && sym !== SYMBOLS.TRIP && !isHalfDuty(sym)) wWork++;
                     }
                     if (wWork > 5) { weekValid = false; break; }
                 }
@@ -9923,10 +10187,10 @@ function renderMasterIntegrationView() {
                 t2Head += `<th class="offset-day-col ${cCls} ${getDayBorderClass(d)}" style="text-align:center; border-bottom:2px solid #475569;">
                     <div style="font-weight:800; font-size:0.86rem;">${di ? di.label : (d + 1)}</div>
                     <div style="font-size:0.74rem; font-weight:700; margin-bottom:4px;">${di ? di.weekday : ''}${di && di.isHoliday ? ' (祝)' : ''}</div>
-                    <div class="master-global-offset-ctrl" data-d="${d}" style="display:inline-flex; align-items:center; justify-content:center; gap:3px;">
-                        <button type="button" class="master-global-offset-btn" data-d="${d}" data-delta="-0.5" title="全フロア補正を-0.5" style="width:20px; height:20px; font-weight:800; border:1px solid #94a3b8; border-radius:4px; background:#fff; cursor:pointer;">-</button>
-                        <span class="master-global-offset-val ${gvCls}" data-d="${d}" style="min-width:34px; font-weight:800; font-size:0.82rem; text-align:center;">${formatOffsetVal(gv)}</span>
-                        <button type="button" class="master-global-offset-btn" data-d="${d}" data-delta="0.5" title="全フロア補正を+0.5" style="width:20px; height:20px; font-weight:800; border:1px solid #94a3b8; border-radius:4px; background:#fff; cursor:pointer;">+</button>
+                    <div class="master-global-offset-ctrl" data-d="${d}" style="display:inline-flex; align-items:center; justify-content:center; gap:4px;">
+                        <button type="button" class="master-global-offset-btn" data-d="${d}" data-delta="-0.5" title="全フロア補正を-0.5">-</button>
+                        <span class="master-global-offset-val ${gvCls}" data-d="${d}" style="min-width:36px; font-weight:800; font-size:0.86rem; text-align:center;">${formatOffsetVal(gv)}</span>
+                        <button type="button" class="master-global-offset-btn" data-d="${d}" data-delta="0.5" title="全フロア補正を+0.5">+</button>
                     </div>
                 </th>`;
             }
@@ -10067,10 +10331,10 @@ function renderMasterIntegrationView() {
                             <div class="offset-day-card ${cardCls}">
                                 <div class="offset-day-card-head">
                                     <span class="offset-day-card-date">${di ? di.label : (d + 1)} (${di ? di.weekday : ''}${di && di.isHoliday ? '・祝' : ''})</span>
-                                    <div class="life-split-offset-ctrl" data-kind="${kind}" data-d="${d}" style="display:inline-flex; align-items:center; gap:2px;">
-                                        <button type="button" class="life-split-offset-btn" data-kind="${kind}" data-d="${d}" data-delta="-0.5" title="${prefixLabel}補正を-0.5" style="width:22px; height:22px; font-weight:800; border:1px solid #94a3b8; border-radius:4px; background:#fff; cursor:pointer;">-</button>
-                                        <span class="life-split-offset-val ${valCls}" data-kind="${kind}" data-d="${d}" style="min-width:34px; font-weight:800; font-size:0.84rem; text-align:center;">${valStr}</span>
-                                        <button type="button" class="life-split-offset-btn" data-kind="${kind}" data-d="${d}" data-delta="0.5" title="${prefixLabel}補正を+0.5" style="width:22px; height:22px; font-weight:800; border:1px solid #94a3b8; border-radius:4px; background:#fff; cursor:pointer;">+</button>
+                                    <div class="life-split-offset-ctrl" data-kind="${kind}" data-d="${d}" style="display:inline-flex; align-items:center; gap:4px;">
+                                        <button type="button" class="life-split-offset-btn" data-kind="${kind}" data-d="${d}" data-delta="-0.5" title="${prefixLabel}補正を-0.5">-</button>
+                                        <span class="life-split-offset-val ${valCls}" data-kind="${kind}" data-d="${d}" style="min-width:38px; font-weight:800; font-size:0.88rem; text-align:center;">${valStr}</span>
+                                        <button type="button" class="life-split-offset-btn" data-kind="${kind}" data-d="${d}" data-delta="0.5" title="${prefixLabel}補正を+0.5">+</button>
                                     </div>
                                 </div>
                                 <textarea class="offset-reason-input life-split-reason-input" data-kind="${kind}" data-d="${d}" placeholder="${prefixLabel}の補正理由..." title="${escapeHtmlText(tooltip)}">${escapeHtmlText(reason)}</textarea>

@@ -2054,16 +2054,65 @@ body .sheet-table tbody tr.staff-zebra-even td.sticky-col-2 {
 .offset-day-card.is-sat .offset-day-card-date { color: #1d4ed8; }
 .offset-day-card.is-sun .offset-day-card-date { color: #dc2626; }
 
-.offset-day-card .day-offset-btn {
-    width: 22px !important;
-    height: 22px !important;
-    font-size: 0.85rem !important;
-    font-weight: 800;
+.offset-day-card .day-offset-ctrl {
+    height: auto !important;
+    max-width: none !important;
+    padding: 2px 4px !important;
+    gap: 4px !important;
+    margin-top: 0 !important;
+    border-radius: 6px !important;
+}
+
+.offset-day-card .day-offset-btn,
+.life-split-offset-btn {
+    width: 28px !important;
+    min-width: 28px !important;
+    height: 28px !important;
+    flex-shrink: 0 !important;
+    font-size: 1.05rem !important;
+    font-weight: 800 !important;
+    line-height: 1 !important;
+    border: 1px solid #94a3b8 !important;
+    border-radius: 5px !important;
+    background: #ffffff !important;
+    color: #1e293b !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    cursor: pointer;
+    transition: all 0.12s;
+}
+
+.master-global-offset-btn {
+    width: 26px !important;
+    min-width: 26px !important;
+    height: 26px !important;
+    flex-shrink: 0 !important;
+    font-size: 1.05rem !important;
+    font-weight: 800 !important;
+    line-height: 1 !important;
+    border: 1px solid #94a3b8 !important;
+    border-radius: 5px !important;
+    background: #ffffff !important;
+    color: #1e293b !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    cursor: pointer;
+    transition: all 0.12s;
+}
+
+.offset-day-card .day-offset-btn:hover,
+.life-split-offset-btn:hover,
+.master-global-offset-btn:hover {
+    background: #2563eb !important;
+    color: #ffffff !important;
+    border-color: #2563eb !important;
 }
 
 .offset-day-card .day-offset-val {
-    min-width: 34px !important;
-    font-size: 0.86rem !important;
+    min-width: 38px !important;
+    font-size: 0.9rem !important;
 }
 
 .offset-day-card .offset-reason-input {
