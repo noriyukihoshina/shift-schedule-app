@@ -252,6 +252,9 @@ document.addEventListener('DOMContentLoaded', () => {
             select.appendChild(opt);
         });
 
+        // ★ ver.40.5: 全タブ共通タブバー右端のターム切替コントロールと同期
+        if (typeof syncTabBarTermSelect === 'function') syncTabBarTermSelect(curStart);
+
         if (termSelectorInitialized) return;
         termSelectorInitialized = true;
 
@@ -301,17 +304,33 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (typeof pullStateFromCloud === 'function') {
                     pullStateFromCloud(true, false).then(() => {
                         if (typeof renderMasterIntegrationView === 'function') renderMasterIntegrationView();
-                        if (typeof renderStatsDashboard === 'function' && lastSolveResult && lastSolveResult.stats) {
-                            renderStatsDashboard(lastSolveResult.stats);
+                        if (typeof renderOffsetTab === 'function') renderOffsetTab();
+                        if (typeof renderStatsDashboard === 'function') {
+                            renderStatsDashboard(lastSolveResult ? lastSolveResult.stats : null);
                         }
+                        if (typeof syncTabBarTermSelect === 'function') syncTabBarTermSelect(newDate);
                     }).catch(() => {
                         if (typeof renderMasterIntegrationView === 'function') renderMasterIntegrationView();
+                        if (typeof renderOffsetTab === 'function') renderOffsetTab();
+                        if (typeof renderStatsDashboard === 'function') {
+                            renderStatsDashboard(lastSolveResult ? lastSolveResult.stats : null);
+                        }
+                        if (typeof syncTabBarTermSelect === 'function') syncTabBarTermSelect(newDate);
                     });
                 } else {
                     if (typeof renderMasterIntegrationView === 'function') renderMasterIntegrationView();
+                    if (typeof renderOffsetTab === 'function') renderOffsetTab();
+                    if (typeof renderStatsDashboard === 'function') {
+                        renderStatsDashboard(lastSolveResult ? lastSolveResult.stats : null);
+                    }
+                    if (typeof syncTabBarTermSelect === 'function') syncTabBarTermSelect(newDate);
                 }
                 return;
             }
+
+            // ★ ver.40.5: ターム切替前のアクティブタブを記憶（切替後も同じタブに留まる）
+            const prevActiveTabBtn = document.querySelector('.tab-btn.active');
+            const prevActiveTabId = prevActiveTabBtn ? prevActiveTabBtn.getAttribute('data-tab') : null;
 
             // 直前の期間データとスタッフマスターを確実に保存
             saveStaffMaster();
@@ -370,6 +389,23 @@ document.addEventListener('DOMContentLoaded', () => {
             if (termBadge) termBadge.textContent = termInfo.badgeText;
             const daysBadge = document.getElementById('termDaysBadge');
             if (daysBadge) daysBadge.textContent = `${termInfo.dates.length}日間`;
+
+            // ★ ver.40.5: どのタブ（①補正設定〜⑤集計データ）を開いていても即座に最新ターム内容へ再描画＆元タブ位置を維持
+            if (prevActiveTabId) {
+                const targetTabBtn = document.querySelector(`.tab-btn[data-tab="${prevActiveTabId}"]`);
+                const targetPanel = document.getElementById(prevActiveTabId);
+                if (targetTabBtn && targetPanel && !targetPanel.classList.contains('active')) {
+                    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+                    targetTabBtn.classList.add('active');
+                    targetPanel.classList.add('active');
+                }
+            }
+            if (typeof renderOffsetTab === 'function') renderOffsetTab();
+            if (typeof renderStatsDashboard === 'function') {
+                renderStatsDashboard(lastSolveResult ? lastSolveResult.stats : null);
+            }
+            if (typeof syncTabBarTermSelect === 'function') syncTabBarTermSelect(newDate);
         });
     }
 
@@ -14605,14 +14641,18 @@ function renderMasterIntegrationView() {
                 }
             }
 
-            // ★ 全フロア統合テーブルを新タームの内容で完全再描画！
+            // ★ 全フロア統合テーブル・補正設定確認・集計データを新タームの内容で完全再描画！
             if (typeof renderMasterIntegrationView === 'function') {
                 renderMasterIntegrationView();
             }
-
-            // ★ 勤務分析・平準化ダッシュボードも新タームの内容で完全再計算・再描画！
-            if (typeof renderStatsDashboard === 'function' && lastSolveResult && lastSolveResult.stats) {
-                renderStatsDashboard(lastSolveResult.stats);
+            if (typeof renderOffsetTab === 'function') {
+                renderOffsetTab();
+            }
+            if (typeof renderStatsDashboard === 'function') {
+                renderStatsDashboard(lastSolveResult ? lastSolveResult.stats : null);
+            }
+            if (typeof syncTabBarTermSelect === 'function') {
+                syncTabBarTermSelect(newStart);
             }
 
             showToast(`✅ マスターテーブル: ${selText} に切り替え完了しました`);
@@ -14621,6 +14661,110 @@ function renderMasterIntegrationView() {
     // DOM初期化時に即座に呼び出し
     initMasterTermSelect();
     setTimeout(initMasterTermSelect, 150);
+
+    // ==========================================
+    // ★ ver.40.5: 全タブ共通 ターム切替コントロール（案A：タブバー右端に常駐）
+    // 1階〜南・ST・生活期・マスターの全テーブルの .tab-container 右端に自動マウントし、
+    // 既存の #termSelect / #masterTermSelect と双方向同期する。
+    // ==========================================
+    function syncTabBarTermSelect(explicitDate) {
+        const tabSel = document.getElementById('tabBarTermSelect');
+        if (!tabSel) return;
+        const primarySel = (isMaster && document.getElementById('masterTermSelect'))
+            ? document.getElementById('masterTermSelect')
+            : (document.getElementById('termSelect') || document.getElementById('masterTermSelect'));
+        const curVal = explicitDate || (primarySel ? primarySel.value : currentWorkingStartDate);
+        if (curVal && tabSel.value !== curVal) {
+            tabSel.value = curVal;
+        }
+        const prevBtn = document.getElementById('tabBarTermPrevBtn');
+        const nextBtn = document.getElementById('tabBarTermNextBtn');
+        const idx = tabSel.selectedIndex;
+        if (prevBtn) prevBtn.disabled = (idx <= 0);
+        if (nextBtn) nextBtn.disabled = (idx < 0 || idx >= tabSel.options.length - 1);
+    }
+
+    function initTabBarTermController() {
+        const tabNav = document.querySelector('.tab-container');
+        if (!tabNav) return;
+        if (document.getElementById('tabBarTermCtrl')) {
+            syncTabBarTermSelect();
+            return;
+        }
+
+        const ctrl = document.createElement('div');
+        ctrl.id = 'tabBarTermCtrl';
+        ctrl.className = 'tab-bar-term-ctrl no-print';
+        ctrl.innerHTML = `
+            <span class="tab-bar-term-icon" title="対象ターム切替">📅</span>
+            <button type="button" id="tabBarTermPrevBtn" class="tab-bar-term-btn" title="前のタームへ">◀</button>
+            <select id="tabBarTermSelect" class="tab-bar-term-select" title="対象タームを選択"></select>
+            <button type="button" id="tabBarTermNextBtn" class="tab-bar-term-btn" title="次のタームへ">▶</button>
+        `;
+        tabNav.appendChild(ctrl);
+
+        const tabSel = document.getElementById('tabBarTermSelect');
+        const prevBtn = document.getElementById('tabBarTermPrevBtn');
+        const nextBtn = document.getElementById('tabBarTermNextBtn');
+
+        const populateOptions = () => {
+            tabSel.innerHTML = '';
+            GLOBAL_TERMS.forEach(t => {
+                const opt = document.createElement('option');
+                opt.value = t.startDate;
+                // タブバー1行に美しく収まる短縮ラベル（例: 2026 第1ターム 4/1〜4/28）
+                opt.textContent = String(t.label || t.startDate)
+                    .replace(/【(\d{4})年度\s*/, '$1 ')
+                    .replace(/】\s*/, ' ')
+                    .replace(/\s*\(\d+日間\)/, '')
+                    .replace(/\s*〜\s*/, '〜');
+                tabSel.appendChild(opt);
+            });
+            syncTabBarTermSelect();
+        };
+        populateOptions();
+
+        const triggerTermChange = (newDate) => {
+            if (!newDate) return;
+            const primarySel = (isMaster && document.getElementById('masterTermSelect'))
+                ? document.getElementById('masterTermSelect')
+                : (document.getElementById('termSelect') || document.getElementById('masterTermSelect'));
+            if (!primarySel) return;
+            if (primarySel.value !== newDate) {
+                primarySel.value = newDate;
+                if (typeof primarySel.onchange === 'function') {
+                    primarySel.onchange();
+                } else {
+                    primarySel.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            }
+            syncTabBarTermSelect(newDate);
+        };
+
+        tabSel.addEventListener('change', () => {
+            triggerTermChange(tabSel.value);
+        });
+
+        prevBtn.addEventListener('click', () => {
+            const idx = tabSel.selectedIndex;
+            if (idx > 0) {
+                const targetVal = tabSel.options[idx - 1].value;
+                tabSel.value = targetVal;
+                triggerTermChange(targetVal);
+            }
+        });
+
+        nextBtn.addEventListener('click', () => {
+            const idx = tabSel.selectedIndex;
+            if (idx >= 0 && idx < tabSel.options.length - 1) {
+                const targetVal = tabSel.options[idx + 1].value;
+                tabSel.value = targetVal;
+                triggerTermChange(targetVal);
+            }
+        });
+    }
+    initTabBarTermController();
+    setTimeout(initTabBarTermController, 200);
 
     // ==========================================
     // ★ ユーザー指示: 統括ファイルのマスターテーブル「情報更新」ボタン
