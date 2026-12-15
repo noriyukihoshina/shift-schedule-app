@@ -6122,11 +6122,40 @@ document.addEventListener('DOMContentLoaded', () => {
                 { key: '南', label: '南', bg: '#faf5ff', headerBg: '#f3e8ff', color: '#7e22ce', border: '#e9d5ff' }
             ];
 
+            // ★ ver.40.8: STテーブルの記号カウントを集計データページと100%完全統一（出張0・半休0.5・プラス補正反映・未設定スタッフ漏れ＆二重カウント防止）
+            const calcStCellAmt = (st, cell) => {
+                const sym = (cell && typeof cell === 'object') ? (cell.symbol || '') : String(cell || '');
+                let w = 0;
+                if (isWorkSymbol(sym) && sym !== '出' && sym !== '出張') w = 1.0;
+                else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○' || sym === '〇/休' || sym === '休/〇' || sym === '〇/有' || sym === '有/〇') w = 0.5;
+                const factor = st.isZeroCount ? 0 : (st.isHalf ? 0.5 : 1.0);
+                return { work: w, real: w * factor, isEarly: sym === '早' };
+            };
+
             const matchedStaffSet = new Set();
             const floorDataList = [];
             const allFloorsWork = new Array(NUM_DAYS).fill(0);
             const allFloorsReal = new Array(NUM_DAYS).fill(0);
             const allFloorsEarly = new Array(NUM_DAYS).fill(0);
+
+            // 全階合計は全有効スタッフを1人1回ずつ直接集計（未設定スタッフ漏れ＆複数階二重カウントを完全防止）
+            validStaffIndices.forEach(s => {
+                const st = staffList[s];
+                if (!st || st.isUnused) return;
+                for (let d = 0; d < NUM_DAYS; d++) {
+                    const cell = grid[s] ? grid[s][d] : null;
+                    const a = calcStCellAmt(st, cell);
+                    allFloorsWork[d] += a.work;
+                    allFloorsReal[d] += a.real;
+                    if (a.isEarly) allFloorsEarly[d]++;
+                }
+            });
+            for (let d = 0; d < NUM_DAYS; d++) {
+                const stOff = (Array.isArray(dayOffsets) && dayOffsets[d]) ? Number(dayOffsets[d]) : 0;
+                if (stOff > 0) allFloorsReal[d] = Math.max(0, allFloorsReal[d] - stOff);
+                allFloorsWork[d] = Number(allFloorsWork[d].toFixed(1));
+                allFloorsReal[d] = Number(allFloorsReal[d].toFixed(1));
+            }
 
             stFloors.forEach((fl) => {
                 const flStaffIndices = validStaffIndices.filter(s => {
@@ -6160,28 +6189,22 @@ document.addEventListener('DOMContentLoaded', () => {
                     const st = staffList[s];
                     for (let d = 0; d < NUM_DAYS; d++) {
                         const cell = grid[s] ? grid[s][d] : null;
-                        const sym = (cell && typeof cell === 'object') ? cell.symbol : (cell || '');
-                        if (isWorkSymbol(sym)) {
-                            dWork[d]++;
-                            dReal[d] += (st.isZeroCount ? 0 : (st.isHalf ? 0.5 : 1.0));
-                        } else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○') {
-                            dReal[d] += (st.isZeroCount ? 0 : (st.isHalf ? 0.25 : 0.5));
-                        }
-                        if (sym === '早') dEarly[d]++;
+                        const a = calcStCellAmt(st, cell);
+                        dWork[d] += a.work;
+                        dReal[d] += a.real;
+                        if (a.isEarly) dEarly[d]++;
                     }
                 });
-
                 for (let d = 0; d < NUM_DAYS; d++) {
-                    allFloorsWork[d] += dWork[d];
-                    allFloorsReal[d] += dReal[d];
-                    allFloorsEarly[d] += dEarly[d];
+                    dWork[d] = Number(dWork[d].toFixed(1));
+                    dReal[d] = Number(dReal[d].toFixed(1));
                 }
 
                 floorDataList.push({ fl, flStaffIndices, dWork, dReal, dEarly });
             });
 
-            const totalWorkAll = allFloorsWork.reduce((a, b) => a + b, 0);
-            const totalRealAll = allFloorsReal.reduce((a, b) => a + b, 0);
+            const totalWorkAll = Number(allFloorsWork.reduce((a, b) => a + b, 0).toFixed(1));
+            const totalRealAll = Number(allFloorsReal.reduce((a, b) => a + b, 0).toFixed(1));
             const totalEarlyAll = allFloorsEarly.reduce((a, b) => a + b, 0);
 
             const buildStSummaryRows = (includePrev7) => {
@@ -6368,7 +6391,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 let workAmt = 0;
                 if (sym === '○' || sym === '〇' || sym === '◯' || sym === '早' || sym === '遅' || sym === 'E' || sym === '8時' || sym === 'ハヤ' || sym === 'オソ' || sym === 'イブ') {
                     workAmt = 1.0;
-                } else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○') {
+                } else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○' || sym === '〇/休' || sym === '休/〇' || sym === '〇/有' || sym === '有/〇') {
                     workAmt = 0.5;
                 }
                 const isHa12 = (st.haSection === 'ハ1' || st.haSection === 'ハ2');
@@ -6435,6 +6458,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const houmonStats = calcGroupStats(lifeGroups[1].indices);
             const tsushoStats = calcGroupStats(lifeGroups[2].indices);
             const cl1Stats = calcGroupStats(lifeGroups[3].indices);
+
+            // ★ ver.40.8: 生活期（訪問・通所）のプラス補正を上部集計の実数合計にも反映し、④集計データと100%完全一致させる
+            for (let d = 0; d < NUM_DAYS; d++) {
+                const vo = (Array.isArray(lifeVisitOffsets) && lifeVisitOffsets[d]) ? Number(lifeVisitOffsets[d]) : 0;
+                const to = (Array.isArray(lifeDaycareOffsets) && lifeDaycareOffsets[d]) ? Number(lifeDaycareOffsets[d]) : 0;
+                if (vo > 0) houmonStats.realArr[d] = Math.max(0, houmonStats.realArr[d] - vo);
+                if (to > 0) tsushoStats.realArr[d] = Math.max(0, tsushoStats.realArr[d] - to);
+            }
             const groupStatsMap = { kanri: kanriStats, houmon: houmonStats, tsusho: tsushoStats, cl1: cl1Stats };
 
             const buildLifeSummaryRows = (includePrev7) => {
@@ -6643,6 +6674,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const offset = (dayOffsets && dayOffsets[d] !== undefined) ? dayOffsets[d] : ((dStat && dStat.offset) ? dStat.offset : 0);
             let secSum = 0;
             secList.forEach(sec => { secSum += secDailyMap[sec.name][d]; });
+            // ★ ver.40.8: セクション未設定・係長等の「その他」実数も漏れなく合算し⑤集計データと100%一致
+            if (dStat && dStat.sectionWork && dStat.sectionWork['その他']) {
+                secSum += dStat.sectionWork['その他'];
+            }
             const realAfterOffset = (offset > 0) ? Math.max(0, secSum - offset) : secSum;
             calculatedDailyReal[d] = Number(realAfterOffset.toFixed(2));
         }
@@ -9445,35 +9480,54 @@ function renderMasterIntegrationView() {
         const lifeTRealCounts = new Array(numDays).fill(0);
         const lifeH8Counts = new Array(numDays).fill(0);
 
+        // ★ ver.40.8: 生活期テーブル上部集計・④集計データと100%同一の分類・記号・プラス補正ルールで集計
         lifeStaffList.forEach((st, sIdx) => {
-            if (st.isUnused) return;
+            if (!st || st.isUnused) return;
             const row = (lifeGrid && lifeGrid[sIdx]) ? lifeGrid[sIdx] : (st.days || []);
             const sec = st.lifeSection || '';
-            const ha = st.haSection || '';
-            const name = st.name || '';
-            const isVisit = (sec === '訪問') || name.includes('訪問');
-            const isTsusho = (sec === '通所') || (sec === 'Cl2') || (ha === 'ハ3' || ha === 'ハ南' || ha === 'ハ4') || name.includes('通所') || name.includes('ハーフ') || name.includes('クラーク');
+            const isHa12 = (st.haSection === 'ハ1' || st.haSection === 'ハ2');
+            const isHa34 = (st.haSection === 'ハ3' || st.haSection === 'ハ4' || st.haSection === 'ハ南');
+            const isVisit = (sec !== '管理' && sec !== 'Cl1') && (sec === '訪問' || isHa12);
+            const isTsusho = !isVisit && (sec !== '管理' && sec !== 'Cl1') && (sec === '通所' || sec === 'Cl2' || isHa34);
+            if (!isVisit && !isTsusho) return;
+            const factor = st.isZeroCount ? 0 : ((st.isHalf || isHa12 || isHa34) ? 0.5 : 1.0);
 
             for (let d = 0; d < numDays; d++) {
                 const cell = row[d];
                 const sym = (cell && typeof cell === 'object') ? (cell.symbol || '') : (cell || '');
-                if (!sym || isHolidaySymbol(sym) || sym === 'ー') continue;
-
-                if (isVisit) {
-                    lifeVWorkCounts[d]++;
-                    let vWeight = (st.isZeroCount || sym === '出張') ? 0.0 : (st.isHalf || sym.includes('/') ? 0.5 : 1.0);
-                    lifeVRealCounts[d] += vWeight;
+                let w = 0;
+                if (isWorkSymbol(sym) && sym !== '出' && sym !== '出張') w = 1.0;
+                else if (sym === '○/休' || sym === '休/○' || sym === '○/有' || sym === '有/○' || sym === '〇/休' || sym === '休/〇' || sym === '〇/有' || sym === '有/〇') w = 0.5;
+                if (w > 0) {
+                    if (isVisit) { lifeVWorkCounts[d] += w; lifeVRealCounts[d] += w * factor; }
+                    else if (isTsusho) { lifeTWorkCounts[d] += w; lifeTRealCounts[d] += w * factor; }
                 }
-                if (isTsusho) {
-                    lifeTWorkCounts[d]++;
-                    let tWeight = (ha === 'ハ3' || ha === 'ハ南' || ha === 'ハ4') ? 0.5 : ((st.isZeroCount || sym === '出張') ? 0.0 : (st.isHalf || sym.includes('/') ? 0.5 : 1.0));
-                    lifeTRealCounts[d] += tWeight;
-                }
-                if (sym === '8時') {
+                if (sym === '8時' && isVisit) {
                     lifeH8Counts[d]++;
                 }
             }
         });
+        // 生活期の訪問・通所プラス補正を実数から差し引く
+        try {
+            const rawLifeTerm = localStorage.getItem(`shift_schedule_life_term_${curStartDate}`);
+            if (rawLifeTerm) {
+                const ltObj = JSON.parse(rawLifeTerm);
+                const vOffs = Array.isArray(ltObj.lifeVisitOffsets) ? ltObj.lifeVisitOffsets : [];
+                const tOffs = Array.isArray(ltObj.lifeDaycareOffsets) ? ltObj.lifeDaycareOffsets : [];
+                for (let d = 0; d < numDays; d++) {
+                    const vo = Number(vOffs[d]) || 0;
+                    const to = Number(tOffs[d]) || 0;
+                    if (vo > 0) lifeVRealCounts[d] = Math.max(0, lifeVRealCounts[d] - vo);
+                    if (to > 0) lifeTRealCounts[d] = Math.max(0, lifeTRealCounts[d] - to);
+                }
+            }
+        } catch (e) {}
+        for (let d = 0; d < numDays; d++) {
+            lifeVWorkCounts[d] = Number(lifeVWorkCounts[d].toFixed(1));
+            lifeVRealCounts[d] = Number(lifeVRealCounts[d].toFixed(1));
+            lifeTWorkCounts[d] = Number(lifeTWorkCounts[d].toFixed(1));
+            lifeTRealCounts[d] = Number(lifeTRealCounts[d].toFixed(1));
+        }
 
         // 生活期 テーブルヘッダー1: 日付ヘッダー（他フロアと完全統一）
         html += `<tr class="floor-boundary-row" style="background:${lifeFc.headerBg}; font-weight:700;">
@@ -10600,8 +10654,9 @@ function renderMasterIntegrationView() {
                     const sec = st.lifeSection || '';
                     const isHa12 = (st.haSection === 'ハ1' || st.haSection === 'ハ2');
                     const isHa34 = (st.haSection === 'ハ3' || st.haSection === 'ハ4' || st.haSection === 'ハ南');
-                    const isV = (sec === '訪問' || isHa12);
-                    const isT = (sec === '通所' || sec === 'Cl2' || isHa34);
+                    // ★ ver.40.8: 生活期上部集計と100%同一の排他分類（管理・Cl1除外、訪問と通所の二重カウントを完全防止）
+                    const isV = (sec !== '管理' && sec !== 'Cl1') && (sec === '訪問' || isHa12);
+                    const isT = !isV && (sec !== '管理' && sec !== 'Cl1') && (sec === '通所' || sec === 'Cl2' || isHa34);
                     if (!isV && !isT) return;
                     const factor = st.isZeroCount ? 0 : ((st.isHalf || isHa12 || isHa34) ? 0.5 : 1.0);
                     const row = lGrd[sIdx] || [];
