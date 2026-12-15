@@ -2047,13 +2047,55 @@ class ShiftScheduler {
             const solved = this.solveStaffScheduleWeekly(s, stdHols, maxConsec);
             if (solved) {
                 for (let d = 0; d < this.numDays; d++) {
-                    const curFixed = this.grid[s][d].isFixed;
                     const origWish = this.grid[s][d].isOriginalWish;
                     this.grid[s][d] = {
                         symbol: solved[d],
                         isFixed: origWish ? true : false,
                         isOriginalWish: origWish
                     };
+                }
+            } else {
+                // ★ ver.41.0: solveStaffScheduleWeekly が null になっても絶対に平日空欄を残さない安全フォールバック充填
+                let curOff = 0;
+                const blankDays = [];
+                for (let d = 0; d < this.numDays; d++) {
+                    const sym = this.grid[s][d].symbol || '';
+                    if (sym === SYMBOLS.OFF) curOff += 1.0;
+                    else if (sym === SYMBOLS.HALF_WORK_OFF || sym === SYMBOLS.HALF_OFF_WORK) curOff += 0.5;
+                    else if (sym === '') blankDays.push(d);
+                }
+                let remOff = Math.round((stdHols - curOff) * 2) / 2;
+                // 端数 0.5 がある場合、空欄日から1日選んで半休 ○/休 を補完し公休をぴったり 8.0 に揃える
+                if (remOff > 0 && Math.abs((remOff % 1) - 0.5) < 0.01 && blankDays.length > 0) {
+                    const pickIdx = Math.floor(blankDays.length / 2);
+                    const pickD = blankDays.splice(pickIdx, 1)[0];
+                    this.grid[s][pickD] = { symbol: SYMBOLS.HALF_WORK_OFF, isFixed: false, isOriginalWish: false };
+                    remOff = Math.round((remOff - 0.5) * 2) / 2;
+                }
+                // 残り整数公休を空欄日に均等配置
+                let intOff = Math.floor(remOff + 0.01);
+                if (intOff > 0 && blankDays.length > 0) {
+                    const step = blankDays.length / (intOff + 1);
+                    const chosenOffSet = new Set();
+                    for (let k = 1; k <= intOff && chosenOffSet.size < blankDays.length; k++) {
+                        let idx = Math.min(blankDays.length - 1, Math.max(0, Math.round(step * k) - 1));
+                        while (chosenOffSet.has(idx) && idx < blankDays.length - 1) idx++;
+                        while (chosenOffSet.has(idx) && idx > 0) idx--;
+                        chosenOffSet.add(idx);
+                    }
+                    chosenOffSet.forEach(idx => {
+                        const pd = blankDays[idx];
+                        this.grid[s][pd] = { symbol: SYMBOLS.OFF, isFixed: false, isOriginalWish: false };
+                    });
+                }
+                // 残った全空欄セルを日勤「○」で確実に埋める
+                for (let d = 0; d < this.numDays; d++) {
+                    const origWish = this.grid[s][d].isOriginalWish;
+                    if (!this.grid[s][d].symbol) {
+                        this.grid[s][d] = { symbol: SYMBOLS.WORK, isFixed: false, isOriginalWish: false };
+                    } else {
+                        this.grid[s][d].isFixed = origWish ? true : false;
+                    }
                 }
             }
         }
@@ -3354,9 +3396,38 @@ class ShiftScheduler {
                     candidates.push({ staffIndex: s, score, swapDay, isNextWorkFallback: false });
                 }
 
+                // ★ ver.41.0 第2段階（翌日休 100% 厳守パス）:
+                // 翌日非休フォールバックに落とす前に、まず「翌日が確実に休日（ハード制約100%遵守）で、1勤にもならないスタッフ」から
+                // 個人回数上限（早3/遅1/E2/8時1回）のみを段階緩和して選出する（公休は1マスも動かさない）。
+                if (candidates.length < needed) {
+                    const alreadyCandSet1 = new Set(candidates.map(c => c.staffIndex));
+                    for (let s = 0; s < this.numStaff; s++) {
+                        if (alreadyCandSet1.has(s)) continue;
+                        if (this.staffList[s].isUnused || this.staffList[s].isSectionChief) continue;
+                        if (this.grid[s][d].isFixed || this.grid[s][d].symbol !== SYMBOLS.WORK) continue;
+                        if (this.staffList[s][req.noFlag]) continue;
+                        // 翌日休が100%保証されていること（期間最終日、または翌日が休日記号）
+                        const nextIsHol = (d === this.numDays - 1) || isHolidaySymbol(this.grid[s][d + 1].symbol);
+                        if (!nextIsHol) continue;
+                        // 1勤（前後とも休日）は除外
+                        const prevIsHol = (d > 0) && isHolidaySymbol(this.grid[s][d - 1].symbol);
+                        if (prevIsHol) continue;
+                        // スケ可○2名以上保護
+                        if (this.staffList[s].canSched) {
+                            let remSched = 0;
+                            for (let o = 0; o < this.numStaff; o++) {
+                                if (o !== s && !this.staffList[o].isUnused && this.staffList[o].canSched && this.grid[o][d].symbol === SYMBOLS.WORK) remSched++;
+                            }
+                            if (remSched < 2) continue;
+                        }
+                        const score = 10000 + counts.total[s] * 1500 + (counts[req.key][s] || 0) * 1000 + (this.staffList[s].can8 ? 800 : 0);
+                        candidates.push({ staffIndex: s, score, swapDay: -1, isNextWorkFallback: false });
+                    }
+                }
+
                 // ★ 要件: 「その他役職者含む職員の特殊勤務（8時のぞく）の次の日は原則休みで組むが、避けられない状態ではマストでなくてもOKです。ただしエラーは発動して。」
                 // 原則通り「翌日休み」にできる候補者だけでは必要数(needed)に満たない避けられない状態の場合、
-                // 1勤（単発勤務）を除き、翌日が勤務のままでも配置可能な候補者をフォールバックとして追加する（チェック画面でエラー＆ブルー網掛けを発動）
+                // 1勤（単発勤務）および翌日が既に特殊勤務のスタッフを除き、最終フォールバックとして追加する（チェック画面でエラー＆ブルー網掛けを発動）
                 if (candidates.length < needed) {
                     const alreadyCandSet = new Set(candidates.map(c => c.staffIndex));
                     for (let s = 0; s < this.numStaff; s++) {
@@ -3364,6 +3435,7 @@ class ShiftScheduler {
                         if (this.staffList[s].isUnused || this.staffList[s].isSectionChief) continue;
                         if (this.grid[s][d].isFixed || this.grid[s][d].symbol !== SYMBOLS.WORK) continue;
                         if (this.staffList[s][req.noFlag]) continue;
+                        if (d + 1 < this.numDays && isRestrictedSpecial(this.grid[s][d + 1].symbol)) continue;
                         const maxLateFb = this.isSouth ? 2 : 1;
                         if (req.key === 'late' && counts.late[s] >= maxLateFb) continue;
                         const is8Staff = !!this.staffList[s].can8;

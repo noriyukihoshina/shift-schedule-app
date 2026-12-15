@@ -5216,8 +5216,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     } else {
                         applyConflictHighlights(result.conflictCells);
                         showErrorModal(result.errors, {
-                            title: '事前希望の制約指摘・エラー検知',
-                            subtitle: '事前入力枠に制約違反や物理的衝突があります（該当セルを青い網掛けで表示中）。',
+                            title: '自動生成時の制約指摘・エラー検知',
+                            subtitle: '希望枠との兼ね合いで一部制約を満たせない箇所があります（該当セルを青い網掛けで表示中）。',
                             desc: '内容をご確認の上修正するか、あえて無視して基本勤務表の自動生成を進めることができます。',
                             onForceSolve: () => {
                                 try {
@@ -7866,21 +7866,54 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (schedWorkCount === 0) return false;
             }
 
+            // ★ ver.41.0: ST全階合計「専従（isFullTime）」毎日2名以上保護
+            if (st.isFullTime) {
+                let ftWorkCount = 0;
+                for (let oS = 0; oS < staffList.length; oS++) {
+                    if (oS === s || !staffList[oS] || staffList[oS].isUnused || !staffList[oS].isFullTime) continue;
+                    const oSym = (targetGrid[oS][workD] && targetGrid[oS][workD].symbol) || '';
+                    if (isWorkSymbol(oSym) && oSym !== SYMBOLS.TRIP) ftWorkCount++;
+                }
+                if (ftWorkCount < 2) return false;
+            }
+
             // 仮スワップ
             const origSym = symWork;
             targetGrid[s][workD] = { symbol: SYMBOLS.OFF, isFixed: false };
             targetGrid[s][offD] = { symbol: origSym, isFixed: false };
 
-            // 1. 連勤チェック（最大5連勤）
+            // 1. 連勤チェック（前ターム引き継ぎ含む最大5連勤／6連勤可6）＋ 5連勤直後2連休 ＋ 特殊勤務翌日休・1勤特殊勤務禁止
+            const simSeq = [];
+            if (st.prevDays && Array.isArray(st.prevDays)) {
+                for (let p = 0; p < st.prevDays.length; p++) simSeq.push(st.prevDays[p] || '');
+            }
+            const prevLen = simSeq.length;
+            for (let d = 0; d < numDays; d++) {
+                const c = targetGrid[s][d];
+                simSeq.push((c && typeof c === 'object') ? (c.symbol || '') : (c || ''));
+            }
             let maxConsec = st.allow6Consec ? 6 : 5;
             let consec = 0;
             let consecValid = true;
-            for (let d = 0; d < numDays; d++) {
-                const sym = (targetGrid[s][d] && targetGrid[s][d].symbol) || '';
+            for (let i = 0; i < simSeq.length; i++) {
+                const sym = simSeq[i];
                 if (isWorkSymbol(sym)) {
                     consec++;
                     if (consec > maxConsec) { consecValid = false; break; }
+                    if (!st.isSectionChief && isRestrictedSpecial(sym) && i + 1 < simSeq.length) {
+                        if (isWorkSymbol(simSeq[i + 1])) { consecValid = false; break; }
+                    }
+                    if (i >= prevLen && isRestrictedSpecial(sym)) {
+                        const prevIsWork = (i > 0) ? isWorkSymbol(simSeq[i - 1]) : true;
+                        const nextIsWork = (i + 1 < simSeq.length) ? isWorkSymbol(simSeq[i + 1]) : true;
+                        if (!prevIsWork && !nextIsWork) { consecValid = false; break; }
+                    }
                 } else {
+                    if (consec === 5 && i >= prevLen) {
+                        if (i + 1 < simSeq.length && isWorkSymbol(simSeq[i + 1])) {
+                            consecValid = false; break;
+                        }
+                    }
                     consec = 0;
                 }
             }
@@ -13000,21 +13033,36 @@ function renderMasterIntegrationView() {
             }
         }
 
-        // 2行目のヘッダーを走査して、シート種別（希望シート vs 完成勤務表 vs 旧シート）・日付開始列・日数・備考列を正確に特定！
+        // ★ ver.41.0: シート上部（1〜20行目）を走査して現行フォーマット（最上段全体集計＋セクション独立表: A列=氏名/項目, B列〜=日付）および旧シート・希望入力シートを自動判別！
         let dayStartCol = 3; // デフォルト: C列 (希望入力シート)
         let remarksCol = -1;
         let nameCol = 2;     // デフォルト: B列 (希望入力シート)
         let dataStartRow = 4;
 
-        const a2Text = cellMap.get('2,1')?.text || '';
-        const b2Text = cellMap.get('2,2')?.text || '';
-        const c2Text = cellMap.get('2,3')?.text || '';
+        const a2Text = cleanTextValue(cellMap.get('2,1')?.text || '');
+        const b2Text = cleanTextValue(cellMap.get('2,2')?.text || '');
+        const c2Text = cleanTextValue(cellMap.get('2,3')?.text || '');
+        const isDateLike = (txt) => /^\d{1,2}\/\d{1,2}$/.test(cleanTextValue(txt || ''));
 
-        if (a2Text === '氏名') {
-            // 完成・修正勤務表 (exportExcelSpreadsheet): A列=氏名, B列〜=日付
+        let detectedNewExportFormat = false;
+        if (a2Text === '氏名' || ((a2Text === '項目' || a2Text === '' || a2Text.includes('集計')) && isDateLike(b2Text))) {
+            detectedNewExportFormat = true;
+        } else {
+            for (let r = 1; r <= Math.min(20, maxRow); r++) {
+                const c1 = cleanTextValue(cellMap.get(`${r},1`)?.text || '');
+                const c2 = cleanTextValue(cellMap.get(`${r},2`)?.text || '');
+                if ((c1 === '氏名' || c1 === '項目') && isDateLike(c2)) {
+                    detectedNewExportFormat = true;
+                    break;
+                }
+            }
+        }
+
+        if (detectedNewExportFormat) {
+            // 完成・修正勤務表 (exportExcelSpreadsheet): A列=氏名, B列〜=日付（最上段全体集計＋セクション独立表）
             nameCol = 1;
             dayStartCol = 2;
-            dataStartRow = 4;
+            dataStartRow = 3;
         } else if (a2Text === 'No' && b2Text === '氏名' && c2Text === '8時可') {
             // 旧レイアウト: A=No, B=氏名, L(12)〜=日付
             nameCol = 2;
@@ -13027,12 +13075,14 @@ function renderMasterIntegrationView() {
             dataStartRow = 4;
         }
 
-        // 2行目から「備考」または「備考（メモ）」列を探す
-        for (let col = 1; col <= maxCol; col++) {
-            const hText = cellMap.get(`2,${col}`)?.text || '';
-            if (hText.includes('備考') || hText.includes('メモ') || hText.includes('コメント')) {
-                remarksCol = col;
-                break;
+        // 上部ヘッダー行から「備考」または「備考（メモ）」列を探す
+        for (let r = 2; r <= Math.min(20, maxRow) && remarksCol === -1; r++) {
+            for (let col = 1; col <= maxCol; col++) {
+                const hText = cellMap.get(`${r},${col}`)?.text || '';
+                if (hText.includes('備考') || hText.includes('メモ') || hText.includes('コメント')) {
+                    remarksCol = col;
+                    break;
+                }
             }
         }
 
@@ -13057,9 +13107,9 @@ function renderMasterIntegrationView() {
             const rawName = cellMap.get(`${row},${nameCol}`)?.text || '';
             const rowName = cleanTextValue(rawName);
 
-            // フッター集計行（出勤人数合計・実数合計・早番等）に達したら終了
-            if (['出勤人数合計', '実数合計', 'PT A 出勤', 'OT A 出勤', 'PT B 出勤', 'OT B 出勤', 'ST 出勤', 'PT A 実数', 'OT A 実数', 'PT B 実数', 'OT B 実数', 'ST 実数', 'ﾊｰﾌﾏﾝ実数', '早番', '遅番', 'E', '8時', '専従'].some(k => rowName.startsWith(k))) {
-                break;
+            // ★ ver.41.0: 全体集計行（最上段）・セクション集計行は break せず continue でスキップし、シート末尾まで全セクションのスタッフ行を読み込む！
+            if (['出勤人数合計', '実数合計', '出勤合計', '訪問出勤', '訪問実数', '通所出勤', '通所実数', 'PT A', 'OT A', 'PT B', 'OT B', 'PT 2', 'OT 2', 'PT 3', 'OT 3', 'ST 出勤', 'ST 実数', 'ﾊｰﾌﾏﾝ', '早番', '遅番', '早', '遅', 'E', '8時', '専従', '1階', '2階', '3階', '南', '合計', '管理', '訪問', '通所', 'クラーク'].some(k => rowName === k || rowName.startsWith(k + ' ') || rowName.startsWith(k + '実数') || rowName.startsWith(k + '出勤') || rowName.startsWith(k + '集計'))) {
+                continue;
             }
 
             // スタッフの特定（実在スタッフ名の一致を最優先）
