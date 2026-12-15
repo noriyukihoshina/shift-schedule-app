@@ -6468,9 +6468,19 @@ class ShiftScheduler {
     }
 
     /**
-     * 平日平均出勤実数と土日祝日平均出勤実数の差を厳格に「マイナス2名（各病棟-2名、マスター全体-8名）」に収束させる平準化
+     * ★ ver.40.9: ハードコードされた「土日祝一律 -2.0 強制」を撤廃し、
+     * ユーザー設定の日別補正（dayOffsets：プラス増員・マイナス減員・±0）を 100% 厳密基準として
+     * 全日程を (base - offset) 平坦化する（プラス補正で増やした日の引き剥がし・±0土日の勝手な減員を完全根絶）。
      */
     balanceWeekdayWeekendOffset() {
+        if (this.isST || this.isLife) return;
+        this.balanceGlobalWithOffsets();
+    }
+
+    /**
+     * (旧 balanceWeekdayWeekendOffset 処理は ver.40.9 で廃止: dayOffsets 厳密準拠へ完全移行)
+     */
+    _deprecatedLegacyBalanceWeekdayWeekendOffset() {
         if (this.isST || this.isLife) return;
 
         const isWeekendOrHoliday = (d) => {
