@@ -2130,6 +2130,8 @@ class ShiftScheduler {
             const cands = [];
             for (const s of h8StaffList) {
                 if ((this.grid[s][d].symbol === SYMBOLS.WORK || this.grid[s][d].symbol === '○') && !this.grid[s][d].isFixed) {
+                    // ★ ver.42.0: 休み（公休・有休・特休・リフ・半休）から休みの間に8時は1回まで
+                    if (this.hasH8InSameWorkBlock(s, d)) continue;
                     let score = h8AssignedCounts[s] * 1000;
                     const prevSym8 = (d > 0) ? this.grid[s][d - 1].symbol : '';
                     const nextSym8 = (d + 1 < this.numDays) ? this.grid[s][d + 1].symbol : '';
@@ -2610,36 +2612,56 @@ class ShiftScheduler {
             return count;
         };
 
+        // ★ ver.42.0: リフ記号正規化ヘルパー（全角数字→半角数字・空白除去）
+        const normRefSym = (sym) => String(sym || '').trim().replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+        const hasRefInHistory = (histMap, st, targetSym) => {
+            if (!histMap || !st) return false;
+            const normTarget = normRefSym(targetSym);
+            const keys = [st.id, String(st.id)];
+            for (const k of keys) {
+                const h = histMap[k];
+                if (!h) continue;
+                if (h instanceof Set) {
+                    for (const v of h) { if (normRefSym(v) === normTarget) return true; }
+                } else if (Array.isArray(h)) {
+                    if (h.some(v => normRefSym(v) === normTarget)) return true;
+                }
+            }
+            return false;
+        };
+
         for (const grp of groups) {
             // ★ ユーザー指示 (ver.37.0): grp.dayIndices はターム内インデックス(0..27)であり月日(1..31)ではないため、
             // 実際のカレンダー日付 this.dates[dIdx].day === grp.totalMonthDays で厳密に月末締めタームを判定する！
             const isLastTermOfMonth = grp.dayIndices.some(dIdx => this.dates[dIdx] && this.dates[dIdx].day === grp.totalMonthDays) || (grp.dayIndices.length >= grp.totalMonthDays);
             const daysInTerm = grp.dayIndices.length;
 
-            let alreadyObtainedInPast = 0;
+            // ★ ver.42.0: 過去タームだけでなく他ターム（futureHistory）で既に取得済みのリフも100%取得済みとして扱い二重付与を物理遮断！
+            let alreadyObtainedInOtherTerms = 0;
             for (const sIdx of activeStaffIndices) {
                 const st = this.staffList[sIdx];
-                const history = obtainedHistory[st.id];
-                const hasObtained = (history instanceof Set) ? history.has(grp.symbol) : (Array.isArray(history) && history.includes(grp.symbol));
-                if (hasObtained) alreadyObtainedInPast++;
+                if (hasRefInHistory(obtainedHistory, st, grp.symbol) || hasRefInHistory(futureHistory, st, grp.symbol)) {
+                    alreadyObtainedInOtherTerms++;
+                }
             }
 
-            const remainingUnobtained = Math.max(0, activeStaffCount - alreadyObtainedInPast);
+            const remainingUnobtained = Math.max(0, activeStaffCount - alreadyObtainedInOtherTerms);
             const proportionalTarget = Math.min(
                 remainingUnobtained,
                 Math.round(activeStaffCount * (daysInTerm / grp.totalMonthDays))
             );
 
-            // ★ ユーザー指示: 月末締めターム（当該月の最終ターム）では、前ターム未取得の残り全員（remainingUnobtained）を100%必ず割り当てる！
+            // ★ ユーザー指示: 月末締めターム（当該月の最終ターム）では、未取得の残り全員（remainingUnobtained）を100%必ず割り当てる！
             const targetCount = isLastTermOfMonth ? remainingUnobtained : proportionalTarget;
 
-            // 今タームで既にこのグループのリフを持っている人数
+            // ★ ver.42.0: 当ターム内は grp.dayIndices だけでなく全28日（0..numDays-1）を走査し、別月日に手動入力済みの同種リフも100%重複防止！
             let alreadyInTermForThisGroup = 0;
             const staffWithThisGroupInTerm = new Set();
+            const normGrpSym = normRefSym(grp.symbol);
             for (const sIdx of activeStaffIndices) {
-                for (const d of grp.dayIndices) {
-                    const sym = this.grid[sIdx][d].symbol;
-                    if (sym === grp.symbol) {
+                for (let d = 0; d < this.numDays; d++) {
+                    const sym = normRefSym(this.grid[sIdx][d].symbol);
+                    if (sym === normGrpSym) {
                         alreadyInTermForThisGroup++;
                         staffWithThisGroupInTerm.add(sIdx);
                         break;
@@ -2650,23 +2672,18 @@ class ShiftScheduler {
             const needToAssign = Math.max(0, targetCount - alreadyInTermForThisGroup);
             if (needToAssign === 0) continue;
 
-            // 候補スタッフの抽出
+            // 候補スタッフの抽出（過去・当ターム全日・他タームすべてで未取得のスタッフのみ！）
             const candidates = [];
             for (const sIdx of activeStaffIndices) {
                 if (staffWithThisGroupInTerm.has(sIdx)) continue;
                 const st = this.staffList[sIdx];
-
-                const history = obtainedHistory[st.id];
-                const hasObtained = (history instanceof Set) ? history.has(grp.symbol) : (Array.isArray(history) && history.includes(grp.symbol));
-                if (hasObtained) continue;
-
-                const futHist = futureHistory[st.id];
-                const hasInFuture = (futHist instanceof Set) ? futHist.has(grp.symbol) : (Array.isArray(futHist) && futHist.includes(grp.symbol));
+                if (hasRefInHistory(obtainedHistory, st, grp.symbol)) continue;
+                if (hasRefInHistory(futureHistory, st, grp.symbol)) continue;
 
                 candidates.push({
                     sIdx,
                     staff: st,
-                    hasInFuture: hasInFuture ? 1 : 0
+                    hasInFuture: 0
                 });
             }
 
@@ -4602,6 +4619,11 @@ class ShiftScheduler {
         }
         genDistributions(0, [], 0);
 
+        // ★ ver.42.0: 一般病棟（1階〜南）は「PT A / PT B / OT A / OT B それぞれ独立して28日間均等化（日別補正は人数比率で按分・端数均等配分）」
+        const isWardSectionIndependent = (!self.isST && !self.isLife && selfSec !== '');
+        const secDayOffsetsMap = isWardSectionIndependent ? self.computeSectionDayOffsets() : null;
+        const selfSecOffsets = (secDayOffsetsMap && secDayOffsetsMap[selfSec]) ? secDayOffsetsMap[selfSec] : null;
+
         // ★ 各週の日数と既存の休日実数（dailyOffCounts + dayOffsets）およびセクション・チーム休日数から、全週でフラットになるよう週別配分をソート
         const staffRealW = staff.isHalf ? 0.5 : 1.0;
         const weekCurrentAvgOff = weekSpans.map(wSpan => {
@@ -4614,7 +4636,6 @@ class ShiftScheduler {
                     if (isHolidaySymbol(sym)) selfFixedOff = staffRealW;
                     else if (isHalfDuty(sym)) selfFixedOff = 0.5 * staffRealW;
                 }
-                // 出勤が-2(offset<0)の日は休日を+2名多く必要とするため、平日規模換算値は dailyOff + offset
                 sum += dailyOffCounts[d] + selfFixedOff + offset;
             });
             return sum / wSpan.length;
@@ -4622,13 +4643,14 @@ class ShiftScheduler {
         const weekSecAvgOff = weekSpans.map(wSpan => {
             let sum = 0;
             wSpan.forEach(d => {
+                const secOff = selfSecOffsets ? (selfSecOffsets[d] || 0) : 0;
                 let selfFixedOff = 0;
                 if (self.grid[s][d].isFixed) {
                     const sym = self.grid[s][d].symbol;
-                    if (isHolidaySymbol(sym)) selfFixedOff = 1.0;
-                    else if (isHalfDuty(sym)) selfFixedOff = 0.5;
+                    if (isHolidaySymbol(sym)) selfFixedOff = staffRealW;
+                    else if (isHalfDuty(sym)) selfFixedOff = 0.5 * staffRealW;
                 }
-                sum += dailySameSecOffCounts[d] + selfFixedOff;
+                sum += dailySameSecOffCounts[d] + selfFixedOff + secOff;
             });
             return sum / wSpan.length;
         });
@@ -4639,18 +4661,27 @@ class ShiftScheduler {
             let costA = 0, costB = 0;
             for (let w = 0; w < totalWeeks; w++) {
                 const wLen = weekSpans[w].length;
-                const afterAvgA = weekCurrentAvgOff[w] + (a[w] * staffRealW) / wLen;
-                const afterAvgB = weekCurrentAvgOff[w] + (b[w] * staffRealW) / wLen;
-                const idealAfter = overallAvgOff + (neededOff * staffRealW) / numDays;
-                costA += Math.pow(afterAvgA - idealAfter, 2) * wLen;
-                costB += Math.pow(afterAvgB - idealAfter, 2) * wLen;
+                if (isWardSectionIndependent) {
+                    // 一般病棟: 自セクション単体の均等化のみを最優先（他セクション・ST・ハーフマンに引っ張られない）
+                    const afterSecA = weekSecAvgOff[w] + (a[w] * staffRealW) / wLen;
+                    const afterSecB = weekSecAvgOff[w] + (b[w] * staffRealW) / wLen;
+                    const idealSecAfter = overallSecAvgOff + (neededOff * staffRealW) / numDays;
+                    costA += Math.pow(afterSecA - idealSecAfter, 2) * wLen * 2.0;
+                    costB += Math.pow(afterSecB - idealSecAfter, 2) * wLen * 2.0;
+                } else {
+                    const afterAvgA = weekCurrentAvgOff[w] + (a[w] * staffRealW) / wLen;
+                    const afterAvgB = weekCurrentAvgOff[w] + (b[w] * staffRealW) / wLen;
+                    const idealAfter = overallAvgOff + (neededOff * staffRealW) / numDays;
+                    costA += Math.pow(afterAvgA - idealAfter, 2) * wLen;
+                    costB += Math.pow(afterAvgB - idealAfter, 2) * wLen;
 
-                if (selfSec !== '') {
-                    const afterSecA = weekSecAvgOff[w] + a[w] / wLen;
-                    const afterSecB = weekSecAvgOff[w] + b[w] / wLen;
-                    const idealSecAfter = overallSecAvgOff + neededOff / numDays;
-                    costA += Math.pow(afterSecA - idealSecAfter, 2) * wLen * 0.6;
-                    costB += Math.pow(afterSecB - idealSecAfter, 2) * wLen * 0.6;
+                    if (selfSec !== '') {
+                        const afterSecA = weekSecAvgOff[w] + a[w] / wLen;
+                        const afterSecB = weekSecAvgOff[w] + b[w] / wLen;
+                        const idealSecAfter = overallSecAvgOff + neededOff / numDays;
+                        costA += Math.pow(afterSecA - idealSecAfter, 2) * wLen * 0.6;
+                        costB += Math.pow(afterSecB - idealSecAfter, 2) * wLen * 0.6;
+                    }
                 }
             }
             return (costA - costB) + (Math.random() - 0.5) * 0.35;
@@ -4658,7 +4689,7 @@ class ShiftScheduler {
 
         // 選択された休日候補のスコア計算ヘルパー
         const expectedAvgEffectiveOffAfterSelf = overallAvgOff + (neededOff * staffRealW) / numDays;
-        const expectedSecAvgOffAfterSelf = overallSecAvgOff + neededOff / numDays;
+        const expectedSecAvgOffAfterSelf = overallSecAvgOff + (neededOff * staffRealW) / numDays;
         const totalTeamOffSum = dailySameTeamOffCounts.reduce((acc, v) => acc + v, 0);
         const expectedTeamAvgOffAfterSelf = (totalTeamOffSum + neededOff) / numDays;
 
@@ -4667,33 +4698,41 @@ class ShiftScheduler {
             if (isConsecutive) score += 80;
 
             for (const d of days) {
-                const currentOff = dailyOffCounts[d];
-                // ★ 全体の実数合計平準化（出勤が-2の日は休日を+2多く配置するため、平日換算実効休日数は currentOff + offset）
-                const offset = (self.dayOffsets && self.dayOffsets[d]) ? self.dayOffsets[d] : 0;
-                const effectiveOffAfter = currentOff + staffRealW + offset;
-                const diffFromIdeal = effectiveOffAfter - expectedAvgEffectiveOffAfterSelf;
-                score -= diffFromIdeal * 65;
-                if (diffFromIdeal > 0) {
-                    score -= Math.pow(diffFromIdeal, 2) * 45;
-                }
-
-                // ★ セクション単体（PT A, PT B, OT A, OT B）および A/Bチーム合算（PT A+OT A, PT B+OT B）の平準化:
-                // 日別加減枠（offset !== 0）が発動している日は調整しやすい方で柔軟に調整できるよう重みを0.35倍に緩和
-                const secTeamWeight = (offset !== 0) ? 0.35 : 1.0;
-                if (selfSec !== '') {
-                    const secOffAfter = dailySameSecOffCounts[d] + 1.0;
+                if (isWardSectionIndependent) {
+                    // ★ ver.42.0: 一般病棟は自セクション（PT A / PT B / OT A / OT B）単体の補正込み均等化のみを最優先！
+                    const secOff = selfSecOffsets ? (selfSecOffsets[d] || 0) : 0;
+                    const secOffAfter = dailySameSecOffCounts[d] + staffRealW + secOff;
                     const secDiff = secOffAfter - expectedSecAvgOffAfterSelf;
-                    score -= secDiff * 42 * secTeamWeight;
+                    score -= secDiff * 130;
                     if (secDiff > 0) {
-                        score -= Math.pow(secDiff, 2) * 38 * secTeamWeight;
+                        score -= Math.pow(secDiff, 2) * 95;
                     }
-                }
-                if (selfTeam !== '') {
-                    const teamOffAfter = dailySameTeamOffCounts[d] + 1.0;
-                    const teamDiff = teamOffAfter - expectedTeamAvgOffAfterSelf;
-                    score -= teamDiff * 28 * secTeamWeight;
-                    if (teamDiff > 0) {
-                        score -= Math.pow(teamDiff, 2) * 24 * secTeamWeight;
+                } else {
+                    const currentOff = dailyOffCounts[d];
+                    const offset = (self.dayOffsets && self.dayOffsets[d]) ? self.dayOffsets[d] : 0;
+                    const effectiveOffAfter = currentOff + staffRealW + offset;
+                    const diffFromIdeal = effectiveOffAfter - expectedAvgEffectiveOffAfterSelf;
+                    score -= diffFromIdeal * 65;
+                    if (diffFromIdeal > 0) {
+                        score -= Math.pow(diffFromIdeal, 2) * 45;
+                    }
+
+                    const secTeamWeight = (offset !== 0) ? 0.35 : 1.0;
+                    if (selfSec !== '') {
+                        const secOffAfter = dailySameSecOffCounts[d] + 1.0;
+                        const secDiff = secOffAfter - expectedSecAvgOffAfterSelf;
+                        score -= secDiff * 42 * secTeamWeight;
+                        if (secDiff > 0) {
+                            score -= Math.pow(secDiff, 2) * 38 * secTeamWeight;
+                        }
+                    }
+                    if (selfTeam !== '') {
+                        const teamOffAfter = dailySameTeamOffCounts[d] + 1.0;
+                        const teamDiff = teamOffAfter - expectedTeamAvgOffAfterSelf;
+                        score -= teamDiff * 28 * secTeamWeight;
+                        if (teamDiff > 0) {
+                            score -= Math.pow(teamDiff, 2) * 24 * secTeamWeight;
+                        }
                     }
                 }
 
@@ -5075,6 +5114,35 @@ class ShiftScheduler {
     /**
      * ステップ2: 8時勤務（毎日1名）の配置（限定リソースを最優先で割り当て）
      */
+    /**
+     * ★ ver.42.0: 休み（公休・有休・特休・リフ・半休＝!isWorkSymbol）から次の休みまでの
+     * 同一連続勤務ブロック内に既に「8時」が存在するかを判定（前ターム直近7日引き継ぎ含む）
+     */
+    hasH8InSameWorkBlock(s, targetD) {
+        const st = this.staffList[s];
+        const prevDays = (st && Array.isArray(st.prevDays)) ? st.prevDays : [];
+        const pLen = prevDays.length;
+        const seq = [];
+        for (let p = 0; p < pLen; p++) seq.push(prevDays[p] || '');
+        for (let d = 0; d < this.numDays; d++) {
+            seq.push((this.grid[s] && this.grid[s][d]) ? (this.grid[s][d].symbol || '') : '');
+        }
+        const tIdx = pLen + targetD;
+        // 前方向へ休みに当たるまでチェック
+        for (let i = tIdx - 1; i >= 0; i--) {
+            const sym = seq[i];
+            if (!isWorkSymbol(sym)) break;
+            if (sym === SYMBOLS.H8) return true;
+        }
+        // 後ろ方向へ休みに当たるまでチェック
+        for (let i = tIdx + 1; i < seq.length; i++) {
+            const sym = seq[i];
+            if (!isWorkSymbol(sym)) break;
+            if (sym === SYMBOLS.H8) return true;
+        }
+        return false;
+    }
+
     assign8ClockDuties(options = {}) {
         // ★ ユーザー指示: 全テーブルで共通でAチームとBチームの8時を完全均等（14回対14回）に配分！
         // かつ8時担当スタッフの8時回数は最大1〜2回（原則1回）に制限し、特殊勤務合計を2つに固定！
@@ -5135,6 +5203,9 @@ class ShiftScheduler {
 
                 // 基本勤務表で「○」として組まれているスタッフ（未固定）
                 if (this.grid[s][d].isFixed || this.grid[s][d].symbol !== SYMBOLS.WORK) continue;
+
+                // ★ ver.42.0: 休み（公休・有休・特休・リフ・半休）から休みの間に8時は1回まで
+                if (this.hasH8InSameWorkBlock(s, d)) continue;
 
                 // ★ 要件: 1勤（前日も翌日も休日の単発勤務）には特殊勤務（8時含む）を自動で振らない
                 const prevSym = this.getSymbol(s, d - 1);
@@ -5708,7 +5779,219 @@ class ShiftScheduler {
      * 2. 1.0スタッフと0.5スタッフの逆方向同時スワップ（差1.0の2日間を±0.5ずつ移動して完全フラット化）
      * 3. 中継日(midDay)を介した2ステップ連鎖スワップ（週休2日制約を守りつつ異なる週の間の実数合計の凹凸を平坦化）
      */
+    /**
+     * ★ ver.42.0: フロア全体の日別補正（dayOffsets）を各セクション（PT A / PT B / OT A / OT B 等）の
+     * 有効スタッフ人数比率で按分し、端数を累積残差法（0.5刻み）で均等に振り分ける
+     */
+    computeSectionDayOffsets() {
+        const secGroups = {};
+        const secCap = {};
+        let totalCap = 0;
+
+        for (let s = 0; s < this.numStaff; s++) {
+            const st = this.staffList[s];
+            if (!st || st.isUnused || st.isZeroCount || st.isSectionChief) continue;
+            const sec = (st.section || '').trim();
+            if (!sec) continue;
+            if (!secGroups[sec]) { secGroups[sec] = []; secCap[sec] = 0; }
+            const w = st.isHalf ? 0.5 : 1.0;
+            secGroups[sec].push(s);
+            secCap[sec] += w;
+            totalCap += w;
+        }
+
+        const secNames = Object.keys(secGroups);
+        const result = {};
+        secNames.forEach(sec => { result[sec] = new Array(this.numDays).fill(0); });
+        if (secNames.length === 0 || totalCap <= 0) return result;
+
+        // 累積残差（0.5刻み按分の端数を日ごとに均等配分）
+        const accum = {};
+        secNames.forEach(sec => { accum[sec] = 0; });
+
+        for (let d = 0; d < this.numDays; d++) {
+            const dayOff = (this.dayOffsets && this.dayOffsets[d]) ? Number(this.dayOffsets[d]) : 0;
+            if (Math.abs(dayOff) < 0.001) continue;
+
+            // 0.5 単位のステップ数（例: -2.0 -> -4 ステップ、+1.5 -> +3 ステップ）
+            const sign = dayOff >= 0 ? 1 : -1;
+            const totalUnits = Math.round(Math.abs(dayOff) * 2);
+            const assignedUnits = {};
+            let usedUnits = 0;
+
+            secNames.forEach(sec => {
+                const exact = totalUnits * (secCap[sec] / totalCap) + accum[sec];
+                const base = Math.max(0, Math.floor(exact + 1e-9));
+                assignedUnits[sec] = base;
+                usedUnits += base;
+            });
+
+            // 残り端数ユニットを (exact - base) が大きいセクションへ順に1ユニット（0.5）ずつ均等配分
+            let rem = totalUnits - usedUnits;
+            if (rem > 0) {
+                const order = secNames.slice().sort((a, b) => {
+                    const remA = (totalUnits * (secCap[a] / totalCap) + accum[a]) - assignedUnits[a];
+                    const remB = (totalUnits * (secCap[b] / totalCap) + accum[b]) - assignedUnits[b];
+                    return remB - remA;
+                });
+                for (let k = 0; k < rem && k < order.length; k++) {
+                    assignedUnits[order[k]] += 1;
+                }
+            }
+
+            secNames.forEach(sec => {
+                const exact = totalUnits * (secCap[sec] / totalCap) + accum[sec];
+                accum[sec] = exact - assignedUnits[sec];
+                result[sec][d] = Number((sign * assignedUnits[sec] * 0.5).toFixed(2));
+            });
+        }
+        return result;
+    }
+
+    /**
+     * ★ ver.42.0: 一般病棟（1階〜南）専用・セクション独立均等化エンジン
+     * 他チームやPT・OT・ST・ハーフマンに関係なく、PT A / PT B / OT A / OT B それぞれが
+     * 独立して28日間均等（人数比按分した補正を考慮）になるよう直接スワップ＋2手チェーンで平坦化する。
+     */
+    balanceEachSectionIndependently() {
+        const secOffsetsMap = this.computeSectionDayOffsets();
+        const secStaffMap = {};
+        for (let s = 0; s < this.numStaff; s++) {
+            const st = this.staffList[s];
+            if (!st || st.isUnused || st.isZeroCount || st.isSectionChief) continue;
+            const sec = (st.section || '').trim();
+            if (!sec) continue;
+            if (!secStaffMap[sec]) secStaffMap[sec] = [];
+            secStaffMap[sec].push(s);
+        }
+
+        for (const sec of Object.keys(secStaffMap)) {
+            const members = secStaffMap[sec];
+            if (members.length <= 1) continue;
+            const secOffs = secOffsetsMap[sec] || new Array(this.numDays).fill(0);
+
+            const getSecLoad = (d) => {
+                const raw = this.getDailyRealWorkBase(d, members);
+                return Math.round((raw - (secOffs[d] || 0)) * 100) / 100;
+            };
+
+            // Stage 1: 自セクション内の1手直接スワップで最大−最小幅と分散を極限まで圧縮
+            for (let iter = 0; iter < 250; iter++) {
+                const daily = [];
+                for (let d = 0; d < this.numDays; d++) daily.push({ day: d, load: getSecLoad(d) });
+                daily.sort((a, b) => b.load - a.load);
+                const maxL = daily[0].load;
+                const minL = daily[daily.length - 1].load;
+                if (maxL - minL <= 0.51) break;
+
+                let swapped = false;
+                outerSec1:
+                for (let hi = 0; hi < daily.length; hi++) {
+                    const maxD = daily[hi].day;
+                    for (let li = daily.length - 1; li > hi; li--) {
+                        const minD = daily[li].day;
+                        const gap = daily[hi].load - daily[li].load;
+                        if (gap <= 0.51) break;
+
+                        for (const s of members) {
+                            const w = this.staffList[s].isHalf ? 0.5 : 1.0;
+                            if (gap <= w + 0.01) continue;
+                            if (this.grid[s][maxD].isFixed || this.grid[s][minD].isFixed) continue;
+                            if (this.grid[s][maxD].isAfterPreSpecial || this.grid[s][minD].isAfterPreSpecial) continue;
+                            if (this.grid[s][maxD].symbol !== SYMBOLS.WORK || this.grid[s][minD].symbol !== SYMBOLS.OFF) continue;
+
+                            this.setSymbol(s, maxD, SYMBOLS.OFF, false);
+                            this.setSymbol(s, minD, SYMBOLS.WORK, false);
+                            if (this.isStaffHardValid(s) && this.isGlobalAttributesValid()) {
+                                swapped = true;
+                                break outerSec1;
+                            } else {
+                                this.setSymbol(s, maxD, SYMBOLS.WORK, false);
+                                this.setSymbol(s, minD, SYMBOLS.OFF, false);
+                            }
+                        }
+                    }
+                }
+                if (!swapped) break;
+            }
+
+            // Stage 2: 自セクション内の中継日2手チェーン（週またぎの詰まりを解消）
+            for (let iter = 0; iter < 60; iter++) {
+                const loads = [];
+                for (let d = 0; d < this.numDays; d++) loads.push(getSecLoad(d));
+                const maxL = Math.max(...loads);
+                const minL = Math.min(...loads);
+                if (maxL - minL <= 1.01) break;
+
+                const highDays = [];
+                const lowDays = [];
+                for (let d = 0; d < this.numDays; d++) {
+                    if (loads[d] >= maxL - 0.01) highDays.push(d);
+                    if (loads[d] <= minL + 0.01) lowDays.push(d);
+                }
+
+                let chained = false;
+                outerChain:
+                for (const hD of highDays) {
+                    for (const lD of lowDays) {
+                        if (hD === lD) continue;
+                        for (let midD = 0; midD < this.numDays; midD++) {
+                            if (midD === hD || midD === lD) continue;
+                            for (const s1 of members) {
+                                const w1 = this.staffList[s1].isHalf ? 0.5 : 1.0;
+                                if (loads[hD] - loads[lD] <= w1 + 0.01) continue;
+                                if (this.grid[s1][hD].isFixed || this.grid[s1][midD].isFixed) continue;
+                                if (this.grid[s1][hD].symbol !== SYMBOLS.WORK || this.grid[s1][midD].symbol !== SYMBOLS.OFF) continue;
+
+                                this.setSymbol(s1, hD, SYMBOLS.OFF, false);
+                                this.setSymbol(s1, midD, SYMBOLS.WORK, false);
+                                if (!this.isStaffHardValid(s1)) {
+                                    this.setSymbol(s1, hD, SYMBOLS.WORK, false);
+                                    this.setSymbol(s1, midD, SYMBOLS.OFF, false);
+                                    continue;
+                                }
+
+                                let foundS2 = false;
+                                for (const s2 of members) {
+                                    if (s2 === s1) continue;
+                                    const w2 = this.staffList[s2].isHalf ? 0.5 : 1.0;
+                                    if (Math.abs(w1 - w2) > 0.01) continue;
+                                    if (this.grid[s2][midD].isFixed || this.grid[s2][lD].isFixed) continue;
+                                    if (this.grid[s2][midD].symbol !== SYMBOLS.WORK || this.grid[s2][lD].symbol !== SYMBOLS.OFF) continue;
+
+                                    this.setSymbol(s2, midD, SYMBOLS.OFF, false);
+                                    this.setSymbol(s2, lD, SYMBOLS.WORK, false);
+                                    if (this.isStaffHardValid(s2) && this.isGlobalAttributesValid()) {
+                                        foundS2 = true;
+                                        break;
+                                    } else {
+                                        this.setSymbol(s2, midD, SYMBOLS.WORK, false);
+                                        this.setSymbol(s2, lD, SYMBOLS.OFF, false);
+                                    }
+                                }
+
+                                if (foundS2) {
+                                    chained = true;
+                                    break outerChain;
+                                } else {
+                                    this.setSymbol(s1, hD, SYMBOLS.WORK, false);
+                                    this.setSymbol(s1, midD, SYMBOLS.OFF, false);
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!chained) break;
+            }
+        }
+    }
+
     balanceGlobalWithOffsets() {
+        // ★ ver.42.0: 一般病棟（1階〜南）は全体合算ではなく、PT A / PT B / OT A / OT B それぞれのセクション独立均等化を実行！
+        if (!this.isST && !this.isLife) {
+            this.balanceEachSectionIndependently();
+            return;
+        }
         for (let iter = 0; iter < 500; iter++) {
             const daily = [];
             for (let d = 0; d < this.numDays; d++) {
@@ -7729,34 +8012,74 @@ function validateScheduleGrid(grid, staffList, options = {}) {
             }
         }
 
-        // D. 5連勤後の2連休チェック（allow6Consecがfalseのスタッフ。係長が土日希望出勤により単休＋平日代休となる場合は柔軟許容）
-        // ★ ユーザー指示 (ver.38.1): 6日目も出勤している場合は「6連勤（最大5連勤超過）」であり「5連勤後2連休違反」ではないため、
-        //    6日目(idx+1)が休日であり、かつ7日目(idx+2)が休日でない場合（＝5連勤＋単休＋出勤）のみ検知する。
-        if (!staff.allow6Consec && !staff.isSectionChief) {
+        // D. 5連勤・6連勤後の2連休チェック（ver.42.0: 6連勤可スタッフの6連勤後1休もエラー検知！係長除く）
+        if (!staff.isSectionChief) {
             let workStreak = 0;
             for (let idx = 0; idx < sequence.length; idx++) {
                 if (isWorkSymbol(sequence[idx])) {
                     workStreak++;
-                    if (workStreak === 5) {
-                        const next1Idx = idx + 1;
-                        const next2Idx = idx + 2;
-                        const sym1 = next1Idx < sequence.length ? sequence[next1Idx] : '';
-                        // 6日目が連続出勤なら6連勤エラー(C)に任せる
-                        if (sym1 !== '' && isWorkSymbol(sym1)) continue;
+                } else {
+                    if (workStreak >= 5) {
+                        // idx は連勤直後の1日目の休み（非出勤）。その翌日 (idx + 1) が非休日なら単休違反！
+                        const next2Idx = idx + 1;
                         if (next2Idx < sequence.length) {
                             const sym2 = sequence[next2Idx];
                             if (sym2 !== '' && !isHolidaySymbol(sym2)) {
                                 const targetD = next2Idx - pLen;
                                 const targetLabel = (targetD >= 0 && targetD < numDays) ? formatDateLabel(targetD) : `${targetD + 1}日目`;
-                                errors.push(`【スタッフ No.${staff.id} ${staff.name}】5連勤直後の${targetLabel}は2連休（休・有・リフ）が必要です（現在:「${sym2}」）。`);
+                                errors.push(`【スタッフ No.${staff.id} ${staff.name}】${workStreak}連勤直後の${targetLabel}は2連休（休・有・リフ）が必要です（現在:「${sym2}」）。`);
                                 if (targetD >= 0 && targetD < numDays) {
-                                    addConflict(s, targetD, `5連勤の直後は2連休が必要です`);
+                                    addConflict(s, targetD, `${workStreak}連勤の直後は2連休が必要です`);
                                 }
                             }
                         }
                     }
-                } else {
                     workStreak = 0;
+                }
+            }
+        }
+
+        // D-2. ★ ver.42.0: 8時勤務の連勤ブロック内1回制限チェック（休み[公休・有休・特休・リフ・半休]〜休み間に2回以上はNG、病棟＆生活期共通）
+        if (!isST) {
+            let h8IndicesInBlock = [];
+            for (let idx = 0; idx <= sequence.length; idx++) {
+                const sym = (idx < sequence.length) ? sequence[idx] : '';
+                if (idx < sequence.length && isWorkSymbol(sym)) {
+                    if (sym === SYMBOLS.H8) h8IndicesInBlock.push(idx);
+                } else {
+                    if (h8IndicesInBlock.length >= 2) {
+                        const inTermDays = h8IndicesInBlock.map(i => i - pLen).filter(d => d >= 0 && d < numDays);
+                        if (inTermDays.length > 0) {
+                            const dayLabels = h8IndicesInBlock.map(i => {
+                                const d = i - pLen;
+                                return (d >= 0 && d < numDays) ? formatDateLabel(d) : `前${pLen - i}日`;
+                            }).join('・');
+                            errors.push(`【スタッフ No.${staff.id} ${staff.name}】休みから休みの間に「8時」が${h8IndicesInBlock.length}回入っています（${dayLabels} / 要件: 休み〜休み間は1回まで）。`);
+                            inTermDays.forEach(d => {
+                                addConflict(s, d, `休みから休みの間に「8時」は1回までです（同一連勤内に${h8IndicesInBlock.length}回）`);
+                            });
+                        }
+                    }
+                    h8IndicesInBlock = [];
+                }
+            }
+        }
+
+        // D-3. ★ ver.42.0: 当ターム内での同種リフ休重複取得チェック
+        {
+            const refSeen = new Map();
+            for (let d = 0; d < numDays; d++) {
+                const rawSym = getSym(s, d);
+                const sym = String(rawSym || '').trim().replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+                if (SYMBOLS.REF_SUMMER.includes(sym) || SYMBOLS.REF_WINTER.includes(sym)) {
+                    if (refSeen.has(sym)) {
+                        const prevD = refSeen.get(sym);
+                        errors.push(`【スタッフ No.${staff.id} ${staff.name}】リフ休「${sym}」が当ターム内で重複しています（${formatDateLabel(prevD)}・${formatDateLabel(d)}）。`);
+                        addConflict(s, prevD, `リフ休「${sym}」が重複取得されています`);
+                        addConflict(s, d, `リフ休「${sym}」が重複取得されています`);
+                    } else {
+                        refSeen.set(sym, d);
+                    }
                 }
             }
         }

@@ -2833,6 +2833,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (val === '早' || val === 'ハヤ') specialCls = ' cell-special-early';
                 else if (val === '遅') specialCls = ' cell-special-late';
                 else if (val === 'E') specialCls = ' cell-special-eve';
+                else if (val === '8時') specialCls = ' cell-special-h8';
                 bodyHtml += `<td class="day-cell prev-col-cell${specialCls}" data-sym="${val}" data-type="prev" data-s="${sIdx}" data-p="${p}">${val}</td>`;
             }
 
@@ -2850,6 +2851,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (val === '早' || val === 'ハヤ') specialCls = ' cell-special-early';
                 else if (val === '遅') specialCls = ' cell-special-late';
                 else if (val === 'E') specialCls = ' cell-special-eve';
+                else if (val === '8時') specialCls = ' cell-special-h8';
                 bodyHtml += `<td class="${cls} ${thickCls}${specialCls}" data-sym="${val}" data-type="day" data-s="${sIdx}" data-d="${d}" title="${lockTitle}">${val}</td>`;
             }
 
@@ -4235,13 +4237,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // ★ ユーザー指示: 特殊勤務（早・遅・E）の目立つ背景色分けヘルパー（全画面・全テーブル共通）
+    // ★ ユーザー指示: 特殊勤務（早・遅・E・8時）の目立つ背景色分けヘルパー（全画面・全テーブル共通）
     function applySpecialDutyCellClass(cell, sym) {
         if (!cell) return;
-        cell.classList.remove('cell-special-early', 'cell-special-late', 'cell-special-eve');
-        if (sym === '早') cell.classList.add('cell-special-early');
+        cell.classList.remove('cell-special-early', 'cell-special-late', 'cell-special-eve', 'cell-special-h8');
+        if (sym === '早' || sym === 'ハヤ') cell.classList.add('cell-special-early');
         else if (sym === '遅') cell.classList.add('cell-special-late');
         else if (sym === 'E') cell.classList.add('cell-special-eve');
+        else if (sym === '8時') cell.classList.add('cell-special-h8');
         cell.dataset.sym = sym || '';
     }
 
@@ -4619,19 +4622,42 @@ document.addEventListener('DOMContentLoaded', () => {
         const futureHistory = {};
         const allHistoryDetails = [];
 
+        // ★ ver.42.0: 氏名正規化（全角/半角スペース・制御文字をすべて除去）＆リフ記号正規化（全角数字→半角数字）
+        const normalizeNameKey = (n) => cleanTextValue(String(n || '')).replace(/[\s\u3000]+/g, '');
+        const normalizeRefKey = (sym) => String(sym || '').trim().replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+
         for (let i = 1; i <= NUM_STAFF; i++) {
             pastHistory[i] = new Set();
             currentHistory[i] = new Set();
             futureHistory[i] = new Set();
         }
 
-        // 現在のスタッフ一覧から、氏名および旧姓（prevName）によるスタッフID逆引きマップを構築
+        // 現在のスタッフ一覧から、正規化氏名・旧姓・IDによる逆引きマップを構築
         const nameToCurrentId = new Map();
+        const validCurrentIds = new Set();
         staffList.forEach((st, sIdx) => {
             const cId = st.id || (sIdx + 1);
-            if (st.name && st.name.trim()) nameToCurrentId.set(st.name.trim(), cId);
-            if (st.prevName && st.prevName.trim()) nameToCurrentId.set(st.prevName.trim(), cId);
+            validCurrentIds.add(cId);
+            if (!pastHistory[cId]) pastHistory[cId] = new Set();
+            if (!currentHistory[cId]) currentHistory[cId] = new Set();
+            if (!futureHistory[cId]) futureHistory[cId] = new Set();
+            const nKey = normalizeNameKey(st.name);
+            const pKey = normalizeNameKey(st.prevName);
+            if (nKey) nameToCurrentId.set(nKey, cId);
+            if (pKey) nameToCurrentId.set(pKey, cId);
         });
+
+        const resolveStaffId = (savedSt, sIdx, isSameDept) => {
+            const nKey = savedSt ? normalizeNameKey(savedSt.name) : '';
+            const pKey = savedSt ? normalizeNameKey(savedSt.prevName) : '';
+            if (nKey && nameToCurrentId.has(nKey)) return nameToCurrentId.get(nKey);
+            if (pKey && nameToCurrentId.has(pKey)) return nameToCurrentId.get(pKey);
+            // 同一病棟の過去/他タームで名前表記変更があった場合も ID 一致で漏れなく照合
+            if (isSameDept && savedSt && savedSt.id !== undefined && validCurrentIds.has(savedSt.id)) {
+                return savedSt.id;
+            }
+            return null;
+        };
 
         try {
             // ★ ユーザー指示: 病棟異動者（例: 6月まで1階、7月から2階）の過去データを全館・全ターム横断で集約カウント！
@@ -4681,13 +4707,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     try { data = JSON.parse(raw); } catch (e) { return; }
                     if (!data) return;
 
+                    const isSameDept = (prefix === STORAGE_KEY_PREFIX);
                     if (data.outputGrid && Array.isArray(data.outputGrid)) {
                         data.outputGrid.forEach((row, sIdx) => {
                             const savedSt = (data.staffList && data.staffList[sIdx]);
-                            const sName = savedSt ? (savedSt.name || '').trim() : '';
-                            const sPrevName = savedSt ? (savedSt.prevName || '').trim() : '';
-                            let staffId = (sName && nameToCurrentId.has(sName)) ? nameToCurrentId.get(sName) :
-                                          (sPrevName && nameToCurrentId.has(sPrevName)) ? nameToCurrentId.get(sPrevName) : null;
+                            const staffId = resolveStaffId(savedSt, sIdx, isSameDept);
 
                             if (!staffId) return; // 現在の病棟にいないスタッフはスキップ
 
@@ -4695,7 +4719,8 @@ document.addEventListener('DOMContentLoaded', () => {
                             if (!futureHistory[staffId]) futureHistory[staffId] = new Set();
 
                             row.forEach((cell, dIdx) => {
-                                const sym = (cell && cell.symbol) ? cell.symbol : cell;
+                                const rawSym = (cell && cell.symbol) ? cell.symbol : cell;
+                                const sym = normalizeRefKey(rawSym);
                                 if (SYMBOLS.REF_SUMMER.includes(sym) || SYMBOLS.REF_WINTER.includes(sym)) {
                                     if (isPast) {
                                         pastHistory[staffId].add(sym);
@@ -4715,10 +4740,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         });
                     } else if (data.staffList && Array.isArray(data.staffList)) {
                         data.staffList.forEach((st, sIdx) => {
-                            const sName = (st.name || '').trim();
-                            const sPrevName = (st.prevName || '').trim();
-                            let staffId = (sName && nameToCurrentId.has(sName)) ? nameToCurrentId.get(sName) :
-                                          (sPrevName && nameToCurrentId.has(sPrevName)) ? nameToCurrentId.get(sPrevName) : null;
+                            const staffId = resolveStaffId(st, sIdx, isSameDept);
 
                             if (!staffId) return;
 
@@ -4726,7 +4748,8 @@ document.addEventListener('DOMContentLoaded', () => {
                             if (!futureHistory[staffId]) futureHistory[staffId] = new Set();
 
                             if (Array.isArray(st.days)) {
-                                st.days.forEach((sym, dIdx) => {
+                                st.days.forEach((rawSym, dIdx) => {
+                                    const sym = normalizeRefKey(rawSym);
                                     if (SYMBOLS.REF_SUMMER.includes(sym) || SYMBOLS.REF_WINTER.includes(sym)) {
                                         if (isPast) {
                                             pastHistory[staffId].add(sym);
@@ -6269,6 +6292,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             if (displaySym === '早' || displaySym === 'ハヤ') specialCls = ' cell-special-early';
                             else if (displaySym === '遅') specialCls = ' cell-special-late';
                             else if (displaySym === 'E') specialCls = ' cell-special-eve';
+                            else if (displaySym === '8時') specialCls = ' cell-special-h8';
                             bHtml += `<td class="${cls} ${thickCls}${specialCls}" data-sym="${displaySym}" data-s="${s}" data-d="${d}" title="${titleText}">${displaySym}</td>`;
                         }
 
@@ -6344,6 +6368,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             if (displaySym === '早') specialCls = ' cell-special-early';
                             else if (displaySym === '遅') specialCls = ' cell-special-late';
                             else if (displaySym === 'E') specialCls = ' cell-special-eve';
+                            else if (displaySym === '8時') specialCls = ' cell-special-h8';
                             bHtml += `<td class="${cls} ${thickCls}${specialCls}" data-sym="${displaySym}" data-s="${s}" data-d="${d}">${displaySym}</td>`;
                         }
                         bHtml += `
@@ -6525,6 +6550,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (displaySym === '早') specialCls = ' cell-special-early';
                     else if (displaySym === '遅') specialCls = ' cell-special-late';
                     else if (displaySym === 'E') specialCls = ' cell-special-eve';
+                    else if (displaySym === '8時') specialCls = ' cell-special-h8';
                     const titleText = isCellFixed ? '🔒 事前固定希望枠（赤字・太字保持）' : (isRef ? '🌴 自動配分リフ（通常編集自由）' : 'システム自動配置');
                     r += `<td class="${cls} ${thickCls}${specialCls}" data-sym="${displaySym}" data-s="${s}" data-d="${d}" title="${titleText}">${displaySym}</td>`;
                 }
@@ -6818,6 +6844,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (displaySym === '早') specialCls = ' cell-special-early';
                     else if (displaySym === '遅') specialCls = ' cell-special-late';
                     else if (displaySym === 'E') specialCls = ' cell-special-eve';
+                    else if (displaySym === '8時') specialCls = ' cell-special-h8';
                     const titleText = isCellFixed ? '🔒 事前固定希望枠（赤字・太字保持）' : (isRef ? '🌴 自動配分リフ（通常編集自由）' : 'システム自動配置');
                     r += `<td class="${cls} ${thickCls}${specialCls}" data-sym="${displaySym}" data-s="${s}" data-d="${d}" title="${titleText}">${displaySym}</td>`;
                 }
@@ -6902,6 +6929,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (sym === '早' || sym === 'ハヤ') { specialCls = ' cell-special-early'; cellBg = ''; }
                         else if (sym === '遅') { specialCls = ' cell-special-late'; cellBg = ''; }
                         else if (sym === 'E') { specialCls = ' cell-special-eve'; cellBg = ''; }
+                        else if (sym === '8時') { specialCls = ' cell-special-h8'; cellBg = ''; }
                         const bgStyle = cellBg ? `background:${cellBg};` : '';
                         bHtml += `<td class="${thickCls} ${cellCls} editable-st-cell${specialCls}" data-sym="${sym}" data-is-st="1" data-st-id="${st.id}" data-st-idx="${stIdx}" data-d="${d}" style="text-align:center; font-size:0.85rem; ${bgStyle} cursor:pointer;" title="${cellTitle}">${sym}</td>`;
                     }
@@ -6965,6 +6993,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (sym === '早' || sym === 'ハヤ') { specialCls = ' cell-special-early'; cellBg = ''; }
                         else if (sym === '遅') { specialCls = ' cell-special-late'; cellBg = ''; }
                         else if (sym === 'E') { specialCls = ' cell-special-eve'; cellBg = ''; }
+                        else if (sym === '8時') { specialCls = ' cell-special-h8'; cellBg = ''; }
                         const bgStyle = cellBg ? `background:${cellBg};` : '';
                         bHtml += `<td class="${thickCls} ${cellCls} editable-ha-cell${specialCls}" data-sym="${sym}" data-is-ha="1" data-ha-id="${st.id || ''}" data-ha-idx="${stIdx}" data-d="${d}" style="text-align:center; font-size:0.85rem; ${bgStyle} cursor:pointer;" title="${cellTitle}">${sym}</td>`;
                     }
@@ -7513,8 +7542,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (!prevIsWork && !nextIsWork) return false;
                     }
                 } else {
-                    // 5連勤直後の単休禁止（ちょうど5連勤して6日目が休日なのに7日目が出勤）
-                    if (consec === 5 && i >= prevLen) {
+                    // 5連勤・6連勤直後の単休禁止（5連勤以上して翌日が休日なのにその次が出勤）
+                    if (consec >= 5 && i >= prevLen) {
                         if (i + 1 < simSeq.length && isWorkSymbol(simSeq[i + 1])) {
                             return false;
                         }
@@ -7909,7 +7938,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (!prevIsWork && !nextIsWork) { consecValid = false; break; }
                     }
                 } else {
-                    if (consec === 5 && i >= prevLen) {
+                    if (consec >= 5 && i >= prevLen) {
                         if (i + 1 < simSeq.length && isWorkSymbol(simSeq[i + 1])) {
                             consecValid = false; break;
                         }
@@ -8582,8 +8611,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
-        // 4. 5連勤後の2連休チェック
-        if (!allow6Consec && !isSectionChief) {
+        // 4. 5連勤・6連勤後の2連休チェック（ver.42.0: 6連勤可スタッフも6連勤後の単休をエラー検知）
+        if (!isSectionChief) {
             streakBlocks.forEach(streak => {
                 if (streak.length >= 5) {
                     const endIdx = streak[streak.length - 1];
@@ -8597,15 +8626,52 @@ document.addEventListener('DOMContentLoaded', () => {
                             if (nSym !== '' && !isHol) {
                                 const targetD = checkIdx - pLen;
                                 const targetLabel = (targetD >= 0 && targetD < numDays) ? formatDate(targetD) : `${targetD + 1}日目`;
-                                errors.push(`【${sName}】連勤直後の${targetLabel}は2連休（休・有・リフ）が必要です（現在:「${nSym}」）。`);
+                                errors.push(`【${sName}】${streak.length}連勤直後の${targetLabel}は2連休（休・有・特・リフ）が必要です（現在:「${nSym}」）。`);
                                 if (targetD >= 0 && targetD < numDays) {
-                                    addConflict(targetD, `連勤直後は2連休が必要です（現在:「${nSym}」）`);
+                                    addConflict(targetD, `${streak.length}連勤直後は2連休が必要です（現在:「${nSym}」）`);
                                 }
                             }
                         }
                     }
                 }
             });
+        }
+
+        // 4-2. ★ ユーザー指示 (ver.42.0): 「8時」は休み（公休・有休・特休・リフ・半休含む）から次の休みまでの連続勤務ブロック内に1回まで
+        {
+            const isBreakSymForH8 = (sym) => {
+                if (!sym || sym === '-') return true;
+                if (typeof isHolidaySymbol === 'function' && isHolidaySymbol(sym)) return true;
+                if (typeof isHalfDuty === 'function' && isHalfDuty(sym)) return true;
+                if (sym === '休' || sym === '有' || sym === '特' || sym === '特休' || sym === '慶弔' || sym.includes('リフ') || sym.includes('/')) return true;
+                if (typeof isRefreshHolidaySymbol === 'function' && isRefreshHolidaySymbol(sym)) return true;
+                return false;
+            };
+            let h8PositionsInBlock = [];
+            const flushH8Block = () => {
+                if (h8PositionsInBlock.length >= 2) {
+                    const hasCurrentTermDay = h8PositionsInBlock.some(idx => idx >= pLen);
+                    if (hasCurrentTermDay) {
+                        const dateLabels = h8PositionsInBlock.map(idx => idx < pLen ? `前${pLen - idx}日` : formatDate(idx - pLen)).join('・');
+                        errors.push(`【${sName}】休みから休みの間の連続勤務ブロック内に「8時」が${h8PositionsInBlock.length}回入っています（${dateLabels} / 要件: 1回まで）。`);
+                        h8PositionsInBlock.forEach(idx => {
+                            if (idx >= pLen) {
+                                addConflict(idx - pLen, `休み〜休みの連続勤務ブロック内に「8時」が${h8PositionsInBlock.length}回（上限1回）`);
+                            }
+                        });
+                    }
+                }
+                h8PositionsInBlock = [];
+            };
+            for (let idx = 0; idx < sequence.length; idx++) {
+                const sym = sequence[idx];
+                if (isBreakSymForH8(sym)) {
+                    flushH8Block();
+                } else if (sym === '8時') {
+                    h8PositionsInBlock.push(idx);
+                }
+            }
+            flushH8Block();
         }
 
         // 5. 週（日〜土）出勤制限チェック（出張・半休除き最大5出勤、allow6Consecがfalseのスタッフ）
@@ -9245,9 +9311,10 @@ function renderMasterIntegrationView() {
 
                     const color = isCellFixed ? '#dc2626' : (isRef ? '#0f172a' : '#334155');
                     let specialCls = '';
-                    if (sym === '早') specialCls = ' cell-special-early';
+                    if (sym === '早' || sym === 'ハヤ') specialCls = ' cell-special-early';
                     else if (sym === '遅') specialCls = ' cell-special-late';
                     else if (sym === 'E') specialCls = ' cell-special-eve';
+                    else if (sym === '8時') specialCls = ' cell-special-h8';
 
                     // ★ ユーザー指示: 制約違反セル（連勤10や週休2日違反、特殊勤務翌日休違反等）に青い網掛け（.conflict-highlight）を適用
                     const hasConflict = !!(sCheck.dayConflicts && sCheck.dayConflicts[d] && sCheck.dayConflicts[d].length > 0);
@@ -9255,7 +9322,7 @@ function renderMasterIntegrationView() {
                     const conflictReasons = hasConflict ? sCheck.dayConflicts[d].join(' / ') : '';
                     const conflictTitle = hasConflict ? `⚠️ 【制約違反】${conflictReasons}` : '';
                     const titleText = conflictTitle || (isCellFixed ? '🔒 事前固定希望枠（赤字・クリックで修正可能）' : 'システム自動配置（クリックで修正可能）');
-                    const bgStyle = (hasConflict || sym === '早' || sym === '遅' || sym === 'E') ? '' : 'background:#ffffff;';
+                    const bgStyle = (hasConflict || sym === '早' || sym === 'ハヤ' || sym === '遅' || sym === 'E' || sym === '8時') ? '' : 'background:#ffffff;';
 
                     const fixedCls = isCellFixed ? 'fixed-cell' : (isRef ? 'auto-ref-cell' : 'auto-cell');
 
@@ -9729,9 +9796,10 @@ function renderMasterIntegrationView() {
                 const isCellFixed = !isRefCell && !!((originalWish !== '' && originalWish === sym) || (cell && typeof cell === 'object' && cell.isFixed && originalWish !== ''));
                 const color = isCellFixed ? '#dc2626' : (isRefCell ? '#0f172a' : '#334155');
                 let specialCls = '';
-                if (sym === '早') specialCls = ' cell-special-early';
+                if (sym === '早' || sym === 'ハヤ') specialCls = ' cell-special-early';
                 else if (sym === '遅') specialCls = ' cell-special-late';
                 else if (sym === 'E') specialCls = ' cell-special-eve';
+                else if (sym === '8時') specialCls = ' cell-special-h8';
 
                 // ★ ユーザー指示: 制約違反セル（連勤10や週休2日違反、特殊勤務翌日休違反等）に青い網掛け（.conflict-highlight）を適用
                 const hasConflict = !!(sCheck.dayConflicts && sCheck.dayConflicts[d] && sCheck.dayConflicts[d].length > 0);
@@ -9739,7 +9807,7 @@ function renderMasterIntegrationView() {
                 const conflictReasons = hasConflict ? sCheck.dayConflicts[d].join(' / ') : '';
                 const conflictTitle = hasConflict ? `⚠️ 【制約違反】${conflictReasons}` : '';
                 const titleText = conflictTitle || (isCellFixed ? '🔒 事前固定希望枠（赤字・クリックで修正可能）' : 'システム自動配置（クリックで修正可能）');
-                const bgStyle = (hasConflict || sym === '早' || sym === '遅' || sym === 'E') ? '' : 'background:#ffffff;';
+                const bgStyle = (hasConflict || sym === '早' || sym === 'ハヤ' || sym === '遅' || sym === 'E' || sym === '8時') ? '' : 'background:#ffffff;';
 
                 const fixedCls = isCellFixed ? 'fixed-cell' : (isRefCell ? 'auto-ref-cell' : 'auto-cell');
 
@@ -13625,7 +13693,7 @@ function renderMasterIntegrationView() {
 
         const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="11">
+  <fonts count="15">
     <font><sz val="9"/><name val="Meiryo"/><color rgb="000000"/></font>
     <font><b/><sz val="9"/><name val="Meiryo"/><color rgb="000000"/></font>
     <font><b/><sz val="9"/><name val="Meiryo"/><color rgb="DC2626"/></font>
@@ -13637,8 +13705,12 @@ function renderMasterIntegrationView() {
     <font><b/><sz val="9"/><name val="Meiryo"/><color rgb="7C3AED"/></font>
     <font><sz val="9"/><name val="Meiryo"/><color rgb="64748B"/></font>
     <font><sz val="8"/><name val="Meiryo"/><color rgb="0F172A"/></font>
+    <font><b/><sz val="9"/><name val="Meiryo"/><color rgb="854D0E"/></font>
+    <font><b/><sz val="9"/><name val="Meiryo"/><color rgb="164E63"/></font>
+    <font><b/><sz val="9"/><name val="Meiryo"/><color rgb="831843"/></font>
+    <font><b/><sz val="9"/><name val="Meiryo"/><color rgb="065F46"/></font>
   </fonts>
-  <fills count="8">
+  <fills count="12">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="F1F5F9"/></patternFill></fill>
@@ -13647,6 +13719,10 @@ function renderMasterIntegrationView() {
     <fill><patternFill patternType="solid"><fgColor rgb="F8FAFC"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="F0FDF4"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="F3F4F6"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FEF08A"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="A5F3FC"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FBCFE8"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="BBF7D0"/></patternFill></fill>
   </fills>
   <borders count="9">
     <border><left/><right/><top/><bottom/></border>
@@ -13700,7 +13776,7 @@ function renderMasterIntegrationView() {
     </border>
   </borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="31">
+  <cellXfs count="47">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment horizontal="left" vertical="center"/></xf>
     <xf numFmtId="0" fontId="1" fillId="2" borderId="7" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
@@ -13732,6 +13808,22 @@ function renderMasterIntegrationView() {
     <xf numFmtId="0" fontId="1" fillId="2" borderId="6" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="1" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="11" fillId="8" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="11" fillId="8" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="12" fillId="9" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="12" fillId="9" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="13" fillId="10" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="13" fillId="10" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="14" fillId="11" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="14" fillId="11" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="8" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="8" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="9" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="9" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="10" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="10" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="11" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="11" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
   </cellXfs>
 </styleSheet>`;
 
@@ -13835,7 +13927,16 @@ function renderMasterIntegrationView() {
                 const isFix = (typeof cell === 'object') ? !!cell.isFixed : false;
                 const rThick = isRightThickDay(d);
                 let sIdx;
-                if (isZebra) {
+                // ★ ユーザー指示 (ver.42.0): Excel出力でも 早(黄)・遅(水色)・E(ピンク)・8時(ミントグリーン) の4色を残す
+                if (sym === '早' || sym === 'ハヤ') {
+                    sIdx = isFix ? (rThick ? 40 : 39) : (rThick ? 32 : 31);
+                } else if (sym === '遅') {
+                    sIdx = isFix ? (rThick ? 42 : 41) : (rThick ? 34 : 33);
+                } else if (sym === 'E') {
+                    sIdx = isFix ? (rThick ? 44 : 43) : (rThick ? 36 : 35);
+                } else if (sym === '8時') {
+                    sIdx = isFix ? (rThick ? 46 : 45) : (rThick ? 38 : 37);
+                } else if (isZebra) {
                     sIdx = isFix ? (rThick ? 27 : 26) : (rThick ? 25 : 24);
                 } else {
                     sIdx = isFix ? (rThick ? 22 : 7) : (rThick ? 21 : 6);
