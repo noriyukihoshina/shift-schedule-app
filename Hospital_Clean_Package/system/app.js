@@ -6739,6 +6739,10 @@ document.addEventListener('DOMContentLoaded', () => {
             let sHtml = '';
 
             const combinedDailyWorkSum = Number((stats.daily.reduce((acc, d) => acc + (d.totalWork || 0), 0)).toFixed(1));
+            const combinedEarlySum = dailyEarlyVals.reduce((acc, v) => acc + (v || 0), 0);
+            const combinedLateSum = dailyLateVals.reduce((acc, v) => acc + (v || 0), 0);
+            const combinedEveSum = dailyEveVals.reduce((acc, v) => acc + (v || 0), 0);
+            const combinedH8Sum = dailyH8Vals.reduce((acc, v) => acc + (v || 0), 0);
             sHtml += `<tr class="sticky-summary-row" style="background:#f8fafc; font-weight:bold;">
                 <th class="sticky-col-1 border-thick-right" colspan="2" style="background:#e2e8f0 !important; color:#0f172a;">出勤人数合計</th>${prevPad}`;
             for (let d = 0; d < NUM_DAYS; d++) {
@@ -6748,10 +6752,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 <td style="font-weight:700; color:#1e293b; text-align:center;">${totalOffSum}</td>
                 <td style="font-weight:800; color:#1e293b; text-align:center;">${totalPaidSum}</td>
                 <td style="font-weight:600; color:#1e293b; text-align:center;">${totalRefSum}</td>
-                <td style="font-weight:600; color:#334155; text-align:center;">${totalEarlySum}</td>
-                <td style="font-weight:600; color:#334155; text-align:center;">${totalLateSum}</td>
-                <td style="font-weight:600; color:#334155; text-align:center;">${totalEveSum}</td>
-                <td style="font-weight:600; color:#334155; text-align:center;">${totalH8Sum}</td>
+                <td style="font-weight:600; color:#334155; text-align:center;">${combinedEarlySum}</td>
+                <td style="font-weight:600; color:#334155; text-align:center;">${combinedLateSum}</td>
+                <td style="font-weight:600; color:#334155; text-align:center;">${combinedEveSum}</td>
+                <td style="font-weight:600; color:#334155; text-align:center;">${combinedH8Sum}</td>
                 <td></td></tr>`;
 
             sHtml += `<tr class="sticky-summary-row" style="background:#f8fafc; font-weight:bold;">
@@ -13170,13 +13174,27 @@ function renderMasterIntegrationView() {
 
         const items = [];
         const remarksMap = {};
+        // ★ ver.42.1: 病棟Excel末尾の「○階ST」「○階応援ハーフマン」連携セクションを読み飛ばすガード（同姓同名によるPO上書き防止）
+        let inLinkedTailSection = false;
 
         for (let row = dataStartRow; row <= maxRow; row++) {
             const rawName = cellMap.get(`${row},${nameCol}`)?.text || '';
             const rowName = cleanTextValue(rawName);
 
-            // ★ ver.41.0: 全体集計行（最上段）・セクション集計行は break せず continue でスキップし、シート末尾まで全セクションのスタッフ行を読み込む！
-            if (['出勤人数合計', '実数合計', '出勤合計', '訪問出勤', '訪問実数', '通所出勤', '通所実数', 'PT A', 'OT A', 'PT B', 'OT B', 'PT 2', 'OT 2', 'PT 3', 'OT 3', 'ST 出勤', 'ST 実数', 'ﾊｰﾌﾏﾝ', '早番', '遅番', '早', '遅', 'E', '8時', '専従', '1階', '2階', '3階', '南', '合計', '管理', '訪問', '通所', 'クラーク'].some(k => rowName === k || rowName.startsWith(k + ' ') || rowName.startsWith(k + '実数') || rowName.startsWith(k + '出勤') || rowName.startsWith(k + '集計'))) {
+            if (!isST && !isLife && rowName) {
+                if (/^(1階|2階|3階|南)(ST|応援ハーフマン)/.test(rowName) || rowName.includes('応援ハーフマン')) {
+                    inLinkedTailSection = true;
+                    continue;
+                }
+            }
+            if (inLinkedTailSection) {
+                continue;
+            }
+
+            // ★ ver.41.0 / ver.42.1: 全体集計行（最上段）・セクション見出し行・セクション集計行は break せず continue でスキップし、シート末尾まで全セクションのスタッフ行を読み込む！
+            if (
+                ['出勤人数合計', '実数合計', '出勤合計', '訪問出勤', '訪問実数', '通所出勤', '通所実数', 'PT A', 'OT A', 'PT B', 'OT B', 'PT 2', 'OT 2', 'PT 3', 'OT 3', 'ST 出勤', 'ST 実数', 'ﾊｰﾌﾏﾝ', '早番', '遅番', '早', '遅', 'E', '8時', '専従', '1階', '2階', '3階', '南', '合計', '管理', '訪問', '通所', 'クラーク', '全体集計', '全体総数', 'PT総数', 'OT総数', 'ST総数', '役職者', 'スケジューラー'].some(k => rowName === k || rowName.startsWith(k + ' ') || rowName.startsWith(k + '実数') || rowName.startsWith(k + '出勤') || rowName.startsWith(k + '集計') || rowName.startsWith(k + 'PT') || rowName.startsWith(k + 'OT') || rowName.startsWith(k + 'ST') || rowName.endsWith('合計') || rowName.endsWith('総数'))
+            ) {
                 continue;
             }
 
@@ -13197,12 +13215,15 @@ function renderMasterIntegrationView() {
                 }
             }
 
-            // A列が明確なスタッフ番号(1〜NUM_STAFF)である場合のフォールバック（※曜日ヘッダー行や空行は完全に弾く）
+            // A列が明確な純粋数字スタッフ番号(1〜NUM_STAFF)である場合のフォールバック
+            // ★ ver.42.1: parseInt("3階PT(Aチーム)")===3 による誤上書きを物理遮断するため /^\d+$/ で厳密検証
             if (staffIdx === -1) {
                 const noText = cleanTextValue(cellMap.get(`${row},1`)?.text || '');
-                const noVal = parseInt(noText, 10);
-                if (!isNaN(noVal) && noVal >= 1 && noVal <= NUM_STAFF && !['水', '木', '金', '土', '日', '月', '火'].includes(noText)) {
-                    staffIdx = noVal - 1;
+                if (/^\d+$/.test(noText)) {
+                    const noVal = parseInt(noText, 10);
+                    if (noVal >= 1 && noVal <= NUM_STAFF) {
+                        staffIdx = noVal - 1;
+                    }
                 }
             }
 
