@@ -5173,6 +5173,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         loadLinkedLifeData(curStartDate);
                     }
                     const stCoverage = getSTChiefCoverageDays(currentFloor, curStartDate);
+                    const currentStrategyMode = baseStrategyCounter % 4;
+                    baseStrategyCounter++;
+                    const currentStrategyLabel = BASE_STRATEGY_LABELS[currentStrategyMode] || '方式1: 標準';
                     const scheduler = new ShiftScheduler(staffList, {
                         standardHolidays: stdHolidayVal,
                         dates: term.dates,
@@ -5194,14 +5197,16 @@ document.addEventListener('DOMContentLoaded', () => {
                         stDailyEarly: getLinkedSTDailyEarly(),
                         stDailyLate: getLinkedSTDailyLate(),
                         stDailyEve: getLinkedSTDailyEve(),
-                        stFloorFtCount: getLinkedSTFloorFtCount()
+                        stFloorFtCount: getLinkedSTFloorFtCount(),
+                        strategyMode: currentStrategyMode
                     });
 
                     // ★ ユーザー指示 (ver.28): 骨格生成後の最適日勤○からリフ昇格配置
                     const { pastHistory, futureHistory } = (typeof getObtainedRefreshHistory === 'function') ? getObtainedRefreshHistory(curStartDate) : { pastHistory: {}, futureHistory: {} };
                     const result = scheduler.solveBaseSchedule({
                         obtainedHistory: pastHistory,
-                        futureHistory: futureHistory
+                        futureHistory: futureHistory,
+                        strategyMode: currentStrategyMode
                     });
 
                     setSolveLoading(false);
@@ -5235,7 +5240,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         switchTab('outputTab');
                         checkWorkAreaConstraints(false);
                         saveCurrentTermToStorage(); // ★ 生成データをブラウザに自動保存
-                        showToast('⚡ 基本勤務表を生成しました（修正作業エリアで微調整を行ってください）');
+                        showToast(`⚡ 基本勤務表を生成しました【${currentStrategyLabel}】（修正作業エリアで微調整を行ってください）`);
                     } else {
                         applyConflictHighlights(result.conflictCells);
                         showErrorModal(result.errors, {
@@ -5266,10 +5271,11 @@ document.addEventListener('DOMContentLoaded', () => {
                                         stDailyEarly: getLinkedSTDailyEarly(),
                                         stDailyLate: getLinkedSTDailyLate(),
                                         stDailyEve: getLinkedSTDailyEve(),
-                                        stFloorFtCount: getLinkedSTFloorFtCount()
+                                        stFloorFtCount: getLinkedSTFloorFtCount(),
+                                        strategyMode: currentStrategyMode
                                     });
                                     const { pastHistory: fPast, futureHistory: fFuture } = (typeof getObtainedRefreshHistory === 'function') ? getObtainedRefreshHistory(curStartDate) : { pastHistory: {}, futureHistory: {} };
-                                    const forceResult = freshScheduler.solveBaseSchedule({ force: true, obtainedHistory: fPast, futureHistory: fFuture });
+                                    const forceResult = freshScheduler.solveBaseSchedule({ force: true, obtainedHistory: fPast, futureHistory: fFuture, strategyMode: currentStrategyMode });
                                     if (forceResult && forceResult.grid) {
                                         for (let s = 0; s < NUM_STAFF; s++) {
                                             if (!forceResult.grid[s]) continue;
@@ -5341,6 +5347,42 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         return grid;
     }
+
+    // ★ ver.43.0: 日曜日〜土曜日の7日間ごとにセル結合して週間実数合計セルHTMLを生成する共通ヘルパー
+    function buildWeeklyRealSumCellsHtml(dailyRealArr, datesArr, numDaysVal, opt = {}) {
+        const spans = (typeof getSunToSatWeekSpans === 'function')
+            ? getSunToSatWeekSpans(datesArr, numDaysVal)
+            : [Array.from({ length: numDaysVal }, (_, i) => i)];
+        const bg = opt.bg || '#e0f2fe';
+        const color = opt.color || '#0369a1';
+        const borderBottom = opt.borderBottom || '1px solid #cbd5e1';
+        let cells = '';
+        spans.forEach((span, idx) => {
+            if (!span || span.length === 0) return;
+            const lastD = span[span.length - 1];
+            const sum = Number(span.reduce((acc, d) => acc + (Number(dailyRealArr[d]) || 0), 0).toFixed(1));
+            const disp = (sum % 1 === 0) ? sum : sum.toFixed(1);
+            const thickCls = (typeof getDayBorderClass === 'function') ? getDayBorderClass(lastD) : '';
+            const borderR = (idx < spans.length - 1) ? 'border-right:2px solid #475569;' : '';
+            cells += `<td class="${thickCls} weekly-real-sum-cell" colspan="${span.length}" style="background:${bg}; color:${color}; font-weight:900; text-align:center; border-bottom:${borderBottom}; ${borderR} font-size:0.86rem;">${disp}</td>`;
+        });
+        return cells;
+    }
+
+    // ★ ver.43.0: 自動生成4方式・特殊勤務3方式ローテーション用カウンター＆名称
+    let baseStrategyCounter = 0;
+    let specialStrategyCounter = 0;
+    const BASE_STRATEGY_LABELS = [
+        '方式1: 標準',
+        '方式2: 後半・下部優先',
+        '方式3: 厳しい日・希望集中優先',
+        '方式4: 休日先決めバランス重視'
+    ];
+    const SPECIAL_STRATEGY_LABELS = [
+        '方式1: 前半→後半',
+        '方式2: 後半→前半',
+        '方式3: 候補が少ない日優先'
+    ];
 
     function handleAssignSpecialDuties() {
         pushHistory(); // ★ 特殊勤務割り当て前の状態を記録し、「↩ 戻る」で元に戻せるようにする
@@ -5417,7 +5459,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     lastScheduler.grid = JSON.parse(JSON.stringify(lastSolveResult.grid));
                 }
 
-                const specialResult = lastScheduler.assignSpecialDutiesToGrid({ preserveGrid: true });
+                const curSpecStrategyMode = specialStrategyCounter % 3;
+                specialStrategyCounter++;
+                const curSpecStrategyLabel = SPECIAL_STRATEGY_LABELS[curSpecStrategyMode] || '方式1: 前半→後半';
+
+                const specialResult = lastScheduler.assignSpecialDutiesToGrid({
+                    preserveGrid: true,
+                    resetUnfixedSpecials: true,
+                    specialStrategyMode: curSpecStrategyMode
+                });
                 if (typeof lastScheduler.autoFixOverallocatedEarlyDuties === 'function') {
                     lastScheduler.autoFixOverallocatedEarlyDuties();
                     specialResult.stats = lastScheduler.calculateStats();
@@ -5438,8 +5488,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     checkFinalConstraints(false);
                     saveCurrentTermToStorage(); // ★ 特殊勤務割当データを自動保存
                     const toastMsg = isSouth 
-                        ? '✨ 南病棟の特殊勤務（早・遅・E各2名 / 8時1名）を割り当て、「最終チェック&完成」を表示しました！' 
-                        : '✨ 特殊勤務（早3名・遅1名・E2名・8時1名）を割り当て、「最終チェック&完成」を表示しました！';
+                        ? `✨ 南病棟の特殊勤務を割り当てました【${curSpecStrategyLabel}】` 
+                        : `✨ 特殊勤務を割り当てました【${curSpecStrategyLabel}】`;
                     showToast(toastMsg);
                 } else {
                     const term = getTermInfo();
@@ -5466,7 +5516,12 @@ document.addEventListener('DOMContentLoaded', () => {
                         desc: '内容をご確認の上修正するか、あえて無視して可能な限り特殊勤務を割り当てて「最終チェック&完成」へ進むことができます。',
                         onForceSpecial: () => {
                             // エラーを無視して特殊勤務を割り当て！
-                            const forcedResult = lastScheduler.assignSpecialDutiesToGrid({ force: true, preserveGrid: true });
+                            const forcedResult = lastScheduler.assignSpecialDutiesToGrid({
+                                force: true,
+                                preserveGrid: true,
+                                resetUnfixedSpecials: true,
+                                specialStrategyMode: curSpecStrategyMode
+                            });
                             if (typeof lastScheduler.autoFixOverallocatedEarlyDuties === 'function') {
                                 lastScheduler.autoFixOverallocatedEarlyDuties();
                                 forcedResult.stats = lastScheduler.calculateStats();
@@ -5477,7 +5532,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             switchTab('checkTab');
                             checkFinalConstraints(false);
                             saveCurrentTermToStorage(); // ★ 強制特殊勤務割当データを自動保存
-                            showToast('✨ エラーを無視して特殊勤務を割り当て、「最終チェック&完成」へ進みました（該当箇所はブルー網掛けで表示中）');
+                            showToast(`✨ エラーを無視して特殊勤務を割り当てました【${curSpecStrategyLabel}】（該当箇所はブルー網掛けで表示中）`);
                         }
                     });
                 }
@@ -6234,7 +6289,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const prevPad = includePrev7 ? '<td class="prev-col-cell border-thick-right" colspan="7" style="background:#f1f5f9;"></td>' : '';
                 let sHtml = '';
                 sHtml += `<tr class="sticky-summary-row" style="background:#f1f5f9; font-weight:800;">
-                    <th class="sticky-col-1" rowspan="3" style="background:#e2e8f0 !important; color:#0f172a; font-size:0.85rem; font-weight:800; vertical-align:middle; text-align:center; border-right:1px solid #cbd5e1; border-bottom:3px solid #334155 !important;">全階<br>合計</th>
+                    <th class="sticky-col-1" rowspan="4" style="background:#e2e8f0 !important; color:#0f172a; font-size:0.85rem; font-weight:800; vertical-align:middle; text-align:center; border-right:1px solid #cbd5e1; border-bottom:3px solid #334155 !important;">全階<br>合計</th>
                     <th class="sticky-col-2 border-thick-right" style="background:#f1f5f9 !important; text-align:center; color:#0f172a;">出勤合計</th>
                     ${prevPad}`;
                 for (let d = 0; d < NUM_DAYS; d++) {
@@ -6251,6 +6306,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     sHtml += `<td class="${thickCls} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:900; color:#0369a1; text-align:center;">${Number(allFloorsReal[d].toFixed(1))}</td>`;
                 }
                 sHtml += `<td style="font-weight:900; color:#0369a1; text-align:center;">${Number(totalRealAll.toFixed(1))}</td><td colspan="8"></td></tr>`;
+
+                sHtml += `<tr class="sticky-summary-row weekly-real-sum-row" style="background:#e0f2fe; font-weight:800;">
+                    <th class="sticky-col-2 border-thick-right" style="background:#e0f2fe !important; text-align:center; color:#0369a1;">週間実数合計</th>
+                    ${prevPad}${buildWeeklyRealSumCellsHtml(allFloorsReal, term.dates, NUM_DAYS, { bg: '#e0f2fe', color: '#0369a1' })}
+                    <td style="font-weight:900; color:#0369a1; text-align:center; background:#e0f2fe;">${Number(totalRealAll.toFixed(1))}</td><td colspan="8" style="background:#e0f2fe;"></td></tr>`;
 
                 sHtml += `<tr class="sticky-summary-row sticky-summary-last" style="background:#f1f5f9; font-weight:800;">
                     <th class="sticky-col-2 border-thick-right" style="background:#f1f5f9 !important; text-align:center; color:#c2410c;">早</th>
@@ -6509,6 +6569,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 for (let d = 0; d < NUM_DAYS; d++) lf += `<td class="${getDayBorderClass(d)} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:#0284c7; background:#f0f9ff;">${Number(houmonStats.realArr[d].toFixed(1))}</td>`;
                 lf += `<td style="font-weight:700; color:#0284c7; background:#f0f9ff;">${vRealSum}</td><td colspan="8" style="color:#94a3b8; background:#f0f9ff;">-</td></tr>`;
 
+                lf += `<tr class="sticky-summary-row weekly-real-sum-row" style="background:#e0f2fe; font-weight:bold;"><th class="sticky-col-1 border-thick-right" colspan="2" style="background:#bae6fd !important; color:#0369a1;">週間実数合計</th>${prevPad}${buildWeeklyRealSumCellsHtml(houmonStats.realArr, lifeDates, NUM_DAYS, { bg: '#e0f2fe', color: '#0369a1' })}<td style="font-weight:800; color:#0369a1; background:#e0f2fe;">${vRealSum}</td><td colspan="8" style="color:#94a3b8; background:#e0f2fe;">-</td></tr>`;
+
                 lf += `<tr class="sticky-summary-row" style="background:#fffbeb; font-weight:bold;"><th class="sticky-col-1 border-thick-right" colspan="2" style="background:#fef3c7 !important; color:#b45309;">通所出勤人数合計</th>${prevPad}`;
                 for (let d = 0; d < NUM_DAYS; d++) lf += `<td class="${getDayBorderClass(d)} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:#b45309; background:#fffbeb;">${Number(tsushoStats.workArr[d].toFixed(1))}</td>`;
                 lf += `<td style="font-weight:700; color:#b45309; background:#fffbeb;">${tWorkSum}</td><td colspan="8" style="color:#94a3b8; background:#fffbeb;">-</td></tr>`;
@@ -6516,6 +6578,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 lf += `<tr class="sticky-summary-row" style="background:#fffbeb; font-weight:bold;"><th class="sticky-col-1 border-thick-right" colspan="2" style="background:#fef3c7 !important; color:#d97706;">通所実数合計</th>${prevPad}`;
                 for (let d = 0; d < NUM_DAYS; d++) lf += `<td class="${getDayBorderClass(d)} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:#d97706; background:#fffbeb;">${Number(tsushoStats.realArr[d].toFixed(1))}</td>`;
                 lf += `<td style="font-weight:700; color:#d97706; background:#fffbeb;">${tRealSum}</td><td colspan="8" style="color:#94a3b8; background:#fffbeb;">-</td></tr>`;
+
+                lf += `<tr class="sticky-summary-row weekly-real-sum-row" style="background:#fef3c7; font-weight:bold;"><th class="sticky-col-1 border-thick-right" colspan="2" style="background:#fde68a !important; color:#b45309;">週間実数合計</th>${prevPad}${buildWeeklyRealSumCellsHtml(tsushoStats.realArr, lifeDates, NUM_DAYS, { bg: '#fef3c7', color: '#b45309' })}<td style="font-weight:800; color:#b45309; background:#fef3c7;">${tRealSum}</td><td colspan="8" style="color:#94a3b8; background:#fef3c7;">-</td></tr>`;
 
                 lf += `<tr class="sticky-summary-row sticky-summary-last" style="background:#f8fafc; font-weight:600; font-size:0.82rem;"><th class="sticky-col-1 border-thick-right" colspan="2" style="background:#f1f5f9 !important; color:#334155;">訪問8時</th>${prevPad}`;
                 for (let d = 0; d < NUM_DAYS; d++) {
@@ -6764,6 +6828,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 sHtml += `<td class="${getDayBorderClass(d)} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; font-weight:800; color:#0369a1; text-align:center;">${calculatedDailyReal[d]}</td>`;
             }
             sHtml += `<td style="font-weight:700; color:#0369a1; text-align:center;">${Number(totalRealSum.toFixed(1))}</td><td colspan="8" style="color:#94a3b8;">-</td></tr>`;
+
+            sHtml += `<tr class="sticky-summary-row weekly-real-sum-row" style="background:#e0f2fe; font-weight:bold;">
+                <th class="sticky-col-1 border-thick-right" colspan="2" style="background:#bae6fd !important; color:#0369a1;">週間実数合計</th>${prevPad}${buildWeeklyRealSumCellsHtml(calculatedDailyReal, term.dates, NUM_DAYS, { bg: '#e0f2fe', color: '#0369a1' })}
+                <td style="font-weight:800; color:#0369a1; text-align:center; background:#e0f2fe;">${Number(totalRealSum.toFixed(1))}</td><td colspan="8" style="color:#94a3b8; background:#e0f2fe;">-</td></tr>`;
 
             const needEarly = isSouth ? 2 : 3;
             sHtml += `<tr class="sticky-summary-row" style="background:#f8fafc; font-weight:600;">
@@ -9136,7 +9204,7 @@ function renderMasterIntegrationView() {
 
             // サマリー行1: ±補正 (5行目相当)
             html += `<tr style="background:${fc.bg}; font-weight:700;">
-                <td class="sticky-col-1" rowspan="8" style="background:${fc.headerBg}; color:${fc.badgeColor}; font-size:0.95rem; font-weight:800; vertical-align:middle; text-align:center; border-right:1px solid ${fc.border}; width:44px; min-width:44px; max-width:44px;">${fc.label}</td>
+                <td class="sticky-col-1" rowspan="9" style="background:${fc.headerBg}; color:${fc.badgeColor}; font-size:0.95rem; font-weight:800; vertical-align:middle; text-align:center; border-right:1px solid ${fc.border}; width:44px; min-width:44px; max-width:44px;">${fc.label}</td>
                 <td class="sticky-col-2" style="background:${fc.bg}; color:#1e293b; border-right:2px solid #475569; font-weight:700; width:125px; min-width:125px; max-width:125px;">±補正</td>`;
             for (let d = 0; d < numDays; d++) {
                 const thickCls = getDayBorderClass(d);
@@ -9164,6 +9232,12 @@ function renderMasterIntegrationView() {
                 html += `<td class="${thickCls} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; background:#e2e8f0; color:#0369a1; font-weight:800; border-bottom:1px solid #cbd5e1; text-align:center;">${dailyReal[d]}</td>`;
             }
             html += `<td colspan="9" style="background:#e2e8f0;"></td></tr>`;
+
+            // サマリー行3.5: 週間実数合計 (ver.43.0: 日〜土セル結合)
+            html += `<tr class="weekly-real-sum-row" style="background:#e0f2fe; font-weight:700;">
+                <td class="sticky-col-2" style="background:#bae6fd; color:#0369a1; border-right:2px solid #475569; font-weight:800; width:125px; min-width:125px; max-width:125px;">週間実数合計</td>
+                ${buildWeeklyRealSumCellsHtml(dailyReal, term.dates, numDays, { bg: '#e0f2fe', color: '#0369a1' })}
+                <td colspan="9" style="background:#e0f2fe;"></td></tr>`;
 
             // サマリー行4: 早 (8行目相当)
             html += `<tr style="background:${fc.bg}; font-weight:600;">
@@ -9444,7 +9518,7 @@ function renderMasterIntegrationView() {
         // ==========================================
         // 0. (病棟)最終補正合計
         html += `<tr style="background:#f0f9ff; font-weight:700; border-top: 3px solid #334155;">
-            <th class="sticky-col-1" rowspan="7" style="background:#e2e8f0; color:#0f172a; font-size:1.05rem; font-weight:900; vertical-align:middle; text-align:center; border-right:1px solid #cbd5e1; width:44px; min-width:44px; max-width:44px; line-height:1.3;">
+            <th class="sticky-col-1" rowspan="8" style="background:#e2e8f0; color:#0f172a; font-size:1.05rem; font-weight:900; vertical-align:middle; text-align:center; border-right:1px solid #cbd5e1; width:44px; min-width:44px; max-width:44px; line-height:1.3;">
                 <div style="writing-mode: vertical-rl; text-orientation: upright; letter-spacing: 3px; margin: 0 auto; display: inline-block;">病棟集計</div>
             </th>
             <td class="sticky-col-2" style="background:#f0f9ff; color:#0f172a !important; border-right:2px solid #475569; font-weight:800; font-size:0.85rem; width:125px; min-width:125px; max-width:125px; padding:2px 4px; white-space:nowrap;">(病棟)最終補正合計</td>`;
@@ -9471,15 +9545,23 @@ function renderMasterIntegrationView() {
         html += `<td colspan="9" style="background:#f8fafc;"></td></tr>`;
 
         // 2. (病棟)実数合計（各階補正＋マスターテーブル補正を加味）
+        const adjustedGrandRealArr = [];
         html += `<tr style="background:#f8fafc; font-weight:700;">
             <td class="sticky-col-2" style="background:#f8fafc; color:#0f172a !important; border-right:2px solid #475569; font-weight:800; font-size:0.85rem; width:125px; min-width:125px; max-width:125px; padding:2px 4px; white-space:nowrap;">(病棟)実数合計</td>`;
         for (let d = 0; d < numDays; d++) {
             const thickCls = getDayBorderClass(d);
             const mOff = masterGlobalOffsets[d] || 0;
             const adjustedGrandReal = (mOff > 0) ? Math.max(0, grandReal[d] - mOff) : grandReal[d];
+            adjustedGrandRealArr.push(Number(adjustedGrandReal.toFixed(1)));
             html += `<td class="${thickCls} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; background:#f8fafc; color:#0f172a; font-weight:800; font-size:0.95rem; border-bottom:1px solid #cbd5e1; text-align:center;">${Number(adjustedGrandReal.toFixed(1))}</td>`;
         }
         html += `<td colspan="9" style="background:#f8fafc;"></td></tr>`;
+
+        // 2.5. (病棟)週間実数合計 (ver.43.0: 日〜土セル結合)
+        html += `<tr class="weekly-real-sum-row" style="background:#e0f2fe; font-weight:700;">
+            <td class="sticky-col-2" style="background:#bae6fd; color:#0369a1 !important; border-right:2px solid #475569; font-weight:800; font-size:0.85rem; width:125px; min-width:125px; max-width:125px; padding:2px 4px; white-space:nowrap;">(病棟)週間実数合計</td>
+            ${buildWeeklyRealSumCellsHtml(adjustedGrandRealArr, term.dates, numDays, { bg: '#e0f2fe', color: '#0369a1' })}
+            <td colspan="9" style="background:#e0f2fe;"></td></tr>`;
 
         // 3. (病棟)早（全館定数: 11名、背景:#fef08a, 文字色:#854d0e）
         html += `<tr style="background:#f8fafc; font-weight:700;">
@@ -9667,10 +9749,10 @@ function renderMasterIntegrationView() {
         }
         html += `<th colspan="9" style="background:${lifeFc.headerBg}; border-bottom:1px solid ${lifeFc.border};"></th></tr>`;
 
-        // 生活期 サマリー行1: 訪問出勤人数合計（sticky-col-1 に rowspan="6" で「生活期」を縦書き配置！）
+        // 生活期 サマリー行1: 訪問出勤人数合計（sticky-col-1 に rowspan="8" で「生活期」を縦書き配置！）
         const lifeVWorkSum = lifeVWorkCounts.reduce((a, b) => a + b, 0);
         html += `<tr style="background:${lifeFc.bg}; font-weight:700;">
-            <td class="sticky-col-1" rowspan="6" style="background:${lifeFc.headerBg}; color:${lifeFc.badgeColor}; font-size:1.05rem; font-weight:800; vertical-align:middle; text-align:center; border-right:1px solid ${lifeFc.border}; width:44px; min-width:44px; max-width:44px; line-height:1.3;">
+            <td class="sticky-col-1" rowspan="8" style="background:${lifeFc.headerBg}; color:${lifeFc.badgeColor}; font-size:1.05rem; font-weight:800; vertical-align:middle; text-align:center; border-right:1px solid ${lifeFc.border}; width:44px; min-width:44px; max-width:44px; line-height:1.3;">
                 <div style="writing-mode: vertical-rl; text-orientation: upright; letter-spacing: 3px; margin: 0 auto; display: inline-block;">生活期</div>
             </td>
             <td class="sticky-col-2" style="background:${lifeFc.bg}; color:#0f172a !important; border-right:2px solid #475569; font-weight:800; font-size:0.85rem; width:125px; min-width:125px; max-width:125px; padding:2px 4px; white-space:nowrap;">訪問出勤人数合計</td>`;
@@ -9692,6 +9774,12 @@ function renderMasterIntegrationView() {
             html += `<td class="${thickCls} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; background:${lifeFc.bg}; color:#0284c7; font-weight:800; border-bottom:1px solid ${lifeFc.border}; text-align:center;">${dispV}</td>`;
         }
         html += `<td style="background:${lifeFc.bg}; color:#0284c7; font-weight:800; text-align:center; font-size:0.85rem;">${dispVRealSum}</td><td colspan="8" style="background:${lifeFc.bg};"></td></tr>`;
+
+        // 生活期 サマリー行2.5: 訪問 週間実数合計 (ver.43.0)
+        html += `<tr class="weekly-real-sum-row" style="background:#e0f2fe; font-weight:700;">
+            <td class="sticky-col-2" style="background:#bae6fd; color:#0369a1 !important; border-right:2px solid #475569; font-weight:800; font-size:0.85rem; width:125px; min-width:125px; max-width:125px; padding:2px 4px; white-space:nowrap;">週間実数合計</td>
+            ${buildWeeklyRealSumCellsHtml(lifeVRealCounts, term.dates, numDays, { bg: '#e0f2fe', color: '#0369a1' })}
+            <td style="background:#e0f2fe; color:#0369a1; font-weight:800; text-align:center; font-size:0.85rem;">${dispVRealSum}</td><td colspan="8" style="background:#e0f2fe;"></td></tr>`;
 
         // 生活期 サマリー行3: 通所出勤人数合計
         const lifeTWorkSum = lifeTWorkCounts.reduce((a, b) => a + b, 0);
@@ -9715,6 +9803,12 @@ function renderMasterIntegrationView() {
             html += `<td class="${thickCls} col-day-fixed" style="width:52px; min-width:52px; max-width:52px; background:${lifeFc.bg}; color:#b45309; font-weight:800; border-bottom:1px solid ${lifeFc.border}; text-align:center;">${dispV}</td>`;
         }
         html += `<td style="background:${lifeFc.bg}; color:#b45309; font-weight:800; text-align:center; font-size:0.85rem;">${dispTRealSum}</td><td colspan="8" style="background:${lifeFc.bg};"></td></tr>`;
+
+        // 生活期 サマリー行4.5: 通所 週間実数合計 (ver.43.0)
+        html += `<tr class="weekly-real-sum-row" style="background:#fef3c7; font-weight:700;">
+            <td class="sticky-col-2" style="background:#fde68a; color:#b45309 !important; border-right:2px solid #475569; font-weight:800; font-size:0.85rem; width:125px; min-width:125px; max-width:125px; padding:2px 4px; white-space:nowrap;">週間実数合計</td>
+            ${buildWeeklyRealSumCellsHtml(lifeTRealCounts, term.dates, numDays, { bg: '#fef3c7', color: '#b45309' })}
+            <td style="background:#fef3c7; color:#b45309; font-weight:800; text-align:center; font-size:0.85rem;">${dispTRealSum}</td><td colspan="8" style="background:#fef3c7;"></td></tr>`;
 
         // 生活期 サマリー行5: 訪問8時
         const lifeH8Sum = lifeH8Counts.reduce((a, b) => a + b, 0);
