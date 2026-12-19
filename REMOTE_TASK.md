@@ -1,17 +1,19 @@
-# リモート連携テスト指示書 (`REMOTE_TASK.md`)
+# リモート Google ドライブ連携テスト指示書 (`REMOTE_TASK.md`)
 
 ## 目的
-Antigravity Remote（☁️ `noriyukihoshina/shift-schedule-app`）との連携・作業ブランチへのコミット＆プッシュ動作を確認するテストです。
+Antigravity Remote（☁️ `noriyukihoshina/shift-schedule-app`）の環境から Google ドライブ（`gdrive` プラグイン / CLI）に接続し、納品先フォルダへアクセスできるか確認するテストです。
 
 ## 厳守事項
-- 既存のアプリコード（`app.js`, `solver.js`, `style.css`, `*.html` 等）および現場データ（`Hospital_Clean_Package/data/` 等）は**一切変更しないこと**。
-- **`main` ブランチへは直接コミット・プッシュしないこと**。必ず新しい作業ブランチを作成すること。
-- デプロイ処理は不要です。
+- 既存のアプリコード・現場データは**一切変更しないこと**。
+- Google ドライブへファイルをアップロード・削除・変更する操作は**行わないこと**（読み取り確認のみ）。
+- ブランチ作成・コミット・プッシュ・デプロイはすべて不要です。
 
 ## テスト手順
-1. `main` ブランチから最新の状態を取得し、新しい作業ブランチを作成する（例：`test/remote-sync-check`）。
-2. リポジトリ直下に `REMOTE_TEST_OK.txt` を新規作成し、以下の内容を書き込む：
-   - 1行目：`リモート実行テスト成功`
-   - 2行目：現在日時（例：`2026-12-19 14:15:00 JST`）
-3. `REMOTE_TEST_OK.txt` のみをステージングし、作成した作業ブランチへコミット＆プッシュする。
-4. 完了後、作成したブランチ名・コミットハッシュ・`REMOTE_TEST_OK.txt` の内容を報告する。
+1. `list_plugin_accounts` ツール（利用可能な場合）またはシェルコマンドで `gdrive` CLI が使えるか・サインイン済みかを確認する。
+2. `gdrive` が使える場合は、以下の納品先親フォルダの中身を読み取り専用で一覧取得できるか試す：
+   - 対象フォルダ ID：`1TdlDxNvZUSVM_6KQp-Jy37MfTSTej1hg`
+   - 例：`gdrive ls 1TdlDxNvZUSVM_6KQp-Jy37MfTSTej1hg`（または `gdrive` スキルの `SKILL.md` に記載された正規コマンド）
+3. 以下の結果を日本語で簡潔に報告する：
+   - `gdrive` コマンド／プラグインの有無（使える / 使えない）
+   - 認証（サインイン）状態（サインイン済み / 未サインイン / エラー内容）
+   - 納品先フォルダ（`1TdlDxNvZUSVM_6KQp-Jy37MfTSTej1hg`）の一覧取得結果（最新の `56_病院共有フォルダ最新一式_systemのみ.zip` 等が見えたか）
