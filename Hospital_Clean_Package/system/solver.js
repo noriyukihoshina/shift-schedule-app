@@ -1384,8 +1384,11 @@ class ShiftScheduler {
      * - 28日間（ターム全体）を序盤・中盤・終盤の3ゾーンに均等分割し、各ゾーンから1回ずつ配置
      * - 前半偏り（3分の2で終了）を完全に防止し、ターム全体を通して美しく平準化
      */
-    assignEarlyDutiesForST() {
-        const floors = ['1F', '2F', '3F', '南'];
+    assignEarlyDutiesForST(options = {}) {
+        const specialStrategyMode = (options && typeof options.specialStrategyMode === 'number')
+            ? (((options.specialStrategyMode % 3) + 3) % 3)
+            : 0;
+        const floors = specialStrategyMode === 1 ? ['南', '3F', '2F', '1F'] : ['1F', '2F', '3F', '南'];
         const counts = new Array(this.numStaff).fill(0);
         const assignedDays = Array.from({ length: this.numStaff }, () => []);
 
@@ -1466,8 +1469,18 @@ class ShiftScheduler {
                 }
             });
 
-            // 候補日が少ないスタッフから優先配置（空き枠の奪い合いを最小化）
-            const orderedStaff = [...floorStaff].sort((a, b) => eligibleMap.get(a).length - eligibleMap.get(b).length);
+            // ★ ver.43.1: specialStrategyMode に応じてスタッフ処理順と候補日優先順を切替
+            const stRand = {};
+            floorStaff.forEach(s => { stRand[s] = Math.random(); });
+            const orderedStaff = [...floorStaff].sort((a, b) => {
+                if (specialStrategyMode === 1) return (b - a) + (stRand[a] - stRand[b]) * 0.5;
+                if (specialStrategyMode === 2) {
+                    const diff = eligibleMap.get(a).length - eligibleMap.get(b).length;
+                    return diff !== 0 ? diff : (stRand[a] - stRand[b]);
+                }
+                const diff = eligibleMap.get(a).length - eligibleMap.get(b).length;
+                return diff !== 0 ? diff : (a - b) + (stRand[a] - stRand[b]) * 0.5;
+            });
 
             const placeEarly = (s, d) => {
                 this.setSymbol(s, d, SYMBOLS.EARLY, false);
@@ -1489,7 +1502,7 @@ class ShiftScheduler {
                 const startDays = eligibleMap.get(targetS).filter(d => this.grid[targetS][d].symbol === SYMBOLS.WORK);
                 if (startDays.length === 0) return false;
 
-                // 優先ゾーン・間隔3日以上・全体早番最少の順で探索開始日を並べる
+                // 優先ゾーン・間隔3日以上・全体早番最少＋方式別順序（0:前半優先 / 1:後半優先 / 2:ランダム分散）で並べる
                 const scoredStarts = startDays.map(d => {
                     let minGap = 999;
                     assignedDays[targetS].forEach(ad => { const g = Math.abs(d - ad); if (g < minGap) minGap = g; });
@@ -1498,13 +1511,16 @@ class ShiftScheduler {
                         zoneMatch: (preferredZone >= 0 && getZone(d) === preferredZone) ? 1 : 0,
                         goodGap: minGap >= 3 ? 1 : 0,
                         totalEarly: getTotalEarlyOnDay(d, targetS),
-                        dist: preferredZone >= 0 ? Math.abs(d - idealDays[preferredZone]) : 0
+                        dist: preferredZone >= 0 ? Math.abs(d - idealDays[preferredZone]) : 0,
+                        jitter: Math.random()
                     };
                 }).sort((a, b) => {
                     if (b.zoneMatch !== a.zoneMatch) return b.zoneMatch - a.zoneMatch;
                     if (b.goodGap !== a.goodGap) return b.goodGap - a.goodGap;
                     if (a.totalEarly !== b.totalEarly) return a.totalEarly - b.totalEarly;
-                    return a.dist - b.dist;
+                    if (specialStrategyMode === 1) return (b.d - a.d) + (a.jitter - b.jitter) * 2.5;
+                    if (specialStrategyMode === 2) return a.jitter - b.jitter;
+                    return (a.dist - b.dist) + (a.jitter - b.jitter) * 2.5;
                 });
 
                 // まず空き日（floorDayOwner[d] === -1）があれば即配置
@@ -2033,14 +2049,25 @@ class ShiftScheduler {
             }
         }
 
-        // 2. 全スタッフの基本勤務表を solveStaffScheduleWeekly（厳格CSPソルバー）で生成！（実行ごとに処理順をランダム化）
+        // 2. 全スタッフの基本勤務表を solveStaffScheduleWeekly（厳格CSPソルバー）で生成！（ver.43.1: 4方式切替対応）
+        const lifeStrat = (typeof this.options.strategyMode === 'number') ? (((this.options.strategyMode % 4) + 4) % 4) : 0;
         const lifeOrder = [];
         for (let s = 0; s < this.numStaff; s++) {
             if (!this.staffList[s].isUnused) lifeOrder.push(s);
         }
-        for (let i = lifeOrder.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            const tmp = lifeOrder[i]; lifeOrder[i] = lifeOrder[j]; lifeOrder[j] = tmp;
+        if (lifeStrat === 1) {
+            lifeOrder.reverse();
+        } else if (lifeStrat === 2) {
+            lifeOrder.sort((a, b) => {
+                const fa = this.grid[a].filter(c => c && c.isOriginalWish).length;
+                const fb = this.grid[b].filter(c => c && c.isOriginalWish).length;
+                return fb - fa;
+            });
+        } else {
+            for (let i = lifeOrder.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                const tmp = lifeOrder[i]; lifeOrder[i] = lifeOrder[j]; lifeOrder[j] = tmp;
+            }
         }
         for (const s of lifeOrder) {
             const maxConsec = this.staffList[s].allow6Consec ? 6 : 5;
@@ -3459,6 +3486,10 @@ class ShiftScheduler {
                         }
                     }
 
+                    // ★ ver.43.1: specialStrategyMode に応じたスタッフ順バイアス＋毎回別パターンを生成する乱数揺らぎ
+                    const specStratBias = (specialStrategyMode === 1) ? (-s * 12) : (specialStrategyMode === 0 ? (s * 12) : 0);
+                    score += specStratBias + (Math.random() - 0.5) * 450;
+
                     candidates.push({ staffIndex: s, score, swapDay, isNextWorkFallback: false });
                 }
 
@@ -3963,21 +3994,21 @@ class ShiftScheduler {
             const rA = rankOf(a), rB = rankOf(b);
             if (rA !== rB) return rA - rB;
             if (strategyMode === 1) {
-                // 後半・下部優先: 下位スタッフ（大きいインデックス）から先に確定（乱数揺らぎ付き）
-                return (b - a) * 0.15 + (randKey[a] - randKey[b]) * 2.0;
+                // 後半・下部優先: 下位スタッフ（大きいインデックス）から明確に先に確定
+                return (b - a) * 1.5 + (randKey[a] - randKey[b]) * 1.2;
             }
             if (strategyMode === 2) {
-                // 厳しい日・希望集中優先: 固定希望や制約が多いスタッフを優先
+                // 厳しい日・希望集中優先: 固定希望や制約が多いスタッフを明確に優先
                 const diff = constraintScoreOf(b) - constraintScoreOf(a);
-                if (Math.abs(diff) > 0.5) return diff;
+                if (Math.abs(diff) > 0.2) return diff;
                 return randKey[a] - randKey[b];
             }
             if (strategyMode === 3) {
                 // 休日先決めバランス重視: セクション横断のランダムシャッフル
                 return randKey[a] - randKey[b];
             }
-            // 標準方式
-            return randKey[a] - randKey[b];
+            // 標準方式（上→下＋乱数揺らぎ）
+            return (a - b) * 0.4 + (randKey[a] - randKey[b]) * 2.5;
         });
 
         for (const s of solveOrder) {
@@ -4780,18 +4811,18 @@ class ShiftScheduler {
             if (isConsecutive) score += 80;
 
             for (const d of days) {
-                // ★ ver.43.0: 方式ごとの日別選好バイアス（ハード制約は維持しつつ別パターン探索を誘導）
+                // ★ ver.43.1: 方式ごとの日別選好バイアスを強化（ハード制約は維持しつつ確実に別アプローチへ誘導）
                 if (strategyModeLocal === 1) {
-                    // 後半・下部優先: 後半の日ほど休日配置・パターン選択に多様性バイアス
-                    score += (d / numDays) * 18;
+                    // 後半・下部優先: 後半の日ほど休日配置・パターン選択を強く誘導
+                    score += (d / numDays) * 45;
                 } else if (strategyModeLocal === 2) {
                     // 厳しい日・希望集中優先: すでに休みが集中している日を避けて分散させるバイアス
-                    score -= (dailyOffCounts && dailyOffCounts[d] ? dailyOffCounts[d] * 12 : 0);
+                    score -= (dailyOffCounts && dailyOffCounts[d] ? dailyOffCounts[d] * 25 : 0);
                 } else if (strategyModeLocal === 3) {
                     // 休日先決めバランス重視: 土日祝の休み確保を強めに評価
                     const di = self.dates && self.dates[d];
                     const isHolDay = di && (di.wIdx === 5 || di.wIdx === 6 || di.isHoliday);
-                    if (isHolDay) score += 28;
+                    if (isHolDay) score += 60;
                 }
                 if (isWardSectionIndependent) {
                     // ★ ver.42.0: 一般病棟は自セクション（PT A / PT B / OT A / OT B）単体の補正込み均等化のみを最優先！

@@ -5173,8 +5173,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         loadLinkedLifeData(curStartDate);
                     }
                     const stCoverage = getSTChiefCoverageDays(currentFloor, curStartDate);
-                    const currentStrategyMode = baseStrategyCounter % 4;
-                    baseStrategyCounter++;
+                    const currentStrategyMode = nextPersistedStrategyMode('base', 4);
                     const currentStrategyLabel = BASE_STRATEGY_LABELS[currentStrategyMode] || '方式1: 標準';
                     const scheduler = new ShiftScheduler(staffList, {
                         standardHolidays: stdHolidayVal,
@@ -5297,7 +5296,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                         switchTab('outputTab');
                                         checkWorkAreaConstraints(false);
                                         saveCurrentTermToStorage(); // ★ 強制生成データをブラウザに自動保存
-                                        showToast('⚡ エラーを無視して基本勤務表を生成しました（修正作業エリアで微調整してください）');
+                                        showToast(`⚡ エラーを無視して基本勤務表を生成しました【${currentStrategyLabel}】（修正作業エリアで微調整してください）`);
                                     } else {
                                         showToast('⚠️ 強制生成に失敗しました。希望枠を再度ご確認ください。');
                                     }
@@ -5369,9 +5368,8 @@ document.addEventListener('DOMContentLoaded', () => {
         return cells;
     }
 
-    // ★ ver.43.0: 自動生成4方式・特殊勤務3方式ローテーション用カウンター＆名称
-    let baseStrategyCounter = 0;
-    let specialStrategyCounter = 0;
+    // ★ ver.43.1: 自動生成4方式・特殊勤務3方式ローテーション（localStorage永続化でリロード後も確実に次方式へ切替）
+    const STRATEGY_SCOPE_KEY = (typeof currentFloor !== 'undefined' && currentFloor) ? currentFloor : (isST ? 'ST' : (isLife ? 'LIFE' : 'COMMON'));
     const BASE_STRATEGY_LABELS = [
         '方式1: 標準',
         '方式2: 後半・下部優先',
@@ -5383,6 +5381,17 @@ document.addEventListener('DOMContentLoaded', () => {
         '方式2: 後半→前半',
         '方式3: 候補が少ない日優先'
     ];
+    function nextPersistedStrategyMode(kind, mod) {
+        const key = `shift_${kind}_strategy_idx_${STRATEGY_SCOPE_KEY}`;
+        let cur = 0;
+        try {
+            const raw = localStorage.getItem(key);
+            if (raw !== null && !isNaN(parseInt(raw, 10))) cur = parseInt(raw, 10);
+        } catch (e) {}
+        const mode = ((cur % mod) + mod) % mod;
+        try { localStorage.setItem(key, String(cur + 1)); } catch (e) {}
+        return mode;
+    }
 
     function handleAssignSpecialDuties() {
         pushHistory(); // ★ 特殊勤務割り当て前の状態を記録し、「↩ 戻る」で元に戻せるようにする
@@ -5459,8 +5468,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     lastScheduler.grid = JSON.parse(JSON.stringify(lastSolveResult.grid));
                 }
 
-                const curSpecStrategyMode = specialStrategyCounter % 3;
-                specialStrategyCounter++;
+                const curSpecStrategyMode = nextPersistedStrategyMode('special', 3);
                 const curSpecStrategyLabel = SPECIAL_STRATEGY_LABELS[curSpecStrategyMode] || '方式1: 前半→後半';
 
                 const specialResult = lastScheduler.assignSpecialDutiesToGrid({
