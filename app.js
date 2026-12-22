@@ -6061,7 +6061,15 @@ document.addEventListener('DOMContentLoaded', () => {
             const term = getTermInfo(curStartDate);
             let scheduler = lastScheduler;
             if (!scheduler || typeof scheduler.calculateStats !== 'function') {
-                scheduler = new ShiftScheduler(staffList, term.dates, { floor: currentFloor, isLife: isLife, isST: isST });
+                scheduler = new ShiftScheduler(staffList, {
+                    dates: term.dates,
+                    numDays: term.numDays,
+                    floor: currentFloor,
+                    isLife: isLife,
+                    isST: isST,
+                    isSouth: isSouth,
+                    dayOffsets: [...dayOffsets]
+                });
             }
             scheduler.grid = grid;
             return scheduler.calculateStats();

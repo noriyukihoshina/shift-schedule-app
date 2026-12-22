@@ -3974,7 +3974,12 @@ class ShiftScheduler {
             if (st.isSectionChief) return 0;
             if (st.isChief) return 1;
             if (st.isSubChief) return 2;
-            return 3;
+            if (!this.isST && !this.isLife) {
+                const sec = (st.section || '').trim().toUpperCase();
+                if (sec.startsWith('OT')) return 3;
+                if (sec.startsWith('PT')) return 4;
+            }
+            return 5;
         };
         const constraintScoreOf = (idx) => {
             const st = this.staffList[idx];
@@ -4081,23 +4086,38 @@ class ShiftScheduler {
             }
             const remOff = Math.round((stdHolidays - actualOffAfter) * 10) / 10;
             if (Math.abs(remOff - 0.5) < 0.01) {
-                // 出勤人数に余裕がある未固定「○」の日を優先して「○/休」へ昇格試行
+                // 出勤人数に余裕がある未固定「○」の日を優先して「○/休」へ昇格試行（特定日への半休集中とスケ可0名化を防止）
                 const halfCandDays = [];
                 for (let d = 0; d < this.numDays; d++) {
                     if (this.grid[s][d].isFixed || this.grid[s][d].isAfterPreSpecial) continue;
                     if (this.grid[s][d].symbol !== SYMBOLS.WORK) continue;
-                    let dayWorkCnt = 0;
-                    for (let os = 0; os < this.numStaff; os++) {
-                        if (!this.staffList[os].isUnused && isWorkSymbol(this.grid[os][d].symbol)) dayWorkCnt++;
+                    // スケ可スタッフの場合は当日の日勤「○」スケ可が2名以上残る日のみ候補にする
+                    if (this.staffList[s].canSched) {
+                        let remSched = 0;
+                        for (let os = 0; os < this.numStaff; os++) {
+                            if (os === s || this.staffList[os].isUnused) continue;
+                            const oSym = this.grid[os][d].symbol;
+                            if (this.staffList[os].canSched && (oSym === SYMBOLS.WORK || oSym === '')) remSched++;
+                        }
+                        const totalSched = this.staffList.filter(st => !st.isUnused && st.canSched).length;
+                        if (totalSched >= 2 && remSched < 2) continue;
                     }
-                    halfCandDays.push({ d, dayWorkCnt });
+                    let dayFullWorkCnt = 0;
+                    let dayHalfCnt = 0;
+                    for (let os = 0; os < this.numStaff; os++) {
+                        if (this.staffList[os].isUnused) continue;
+                        const osSym = this.grid[os][d].symbol;
+                        if (osSym === SYMBOLS.WORK) dayFullWorkCnt++;
+                        else if (osSym === SYMBOLS.HALF_WORK_OFF || osSym === SYMBOLS.HALF_OFF_WORK) dayHalfCnt++;
+                    }
+                    halfCandDays.push({ d, score: dayFullWorkCnt - dayHalfCnt * 3 });
                 }
-                halfCandDays.sort((a, b) => b.dayWorkCnt - a.dayWorkCnt);
+                halfCandDays.sort((a, b) => b.score - a.score);
                 for (const cand of halfCandDays) {
                     const d = cand.d;
                     this.setSymbol(s, d, SYMBOLS.HALF_WORK_OFF, false);
                     if (this.isStaffHardValid(s)) {
-                        break; // ピッタリ標準公休（8.0日）達成！
+                        break; // ピッタリ標準公休（8.0日 / 8.5日）達成！
                     } else {
                         this.setSymbol(s, d, SYMBOLS.WORK, false);
                     }
@@ -4728,8 +4748,9 @@ class ShiftScheduler {
         }
         genDistributions(0, [], 0);
 
-        // ★ ver.42.0: 一般病棟（1階〜南）は「PT A / PT B / OT A / OT B それぞれ独立して28日間均等化（日別補正は人数比率で按分・端数均等配分）」
+        // ★ ver.44.0: 一般病棟（1階〜南）は「OT最優先で補正0固定の28日間フラット独立均等化」「プラス/マイナス補正はすべてPT比率按分で吸収」
         const isWardSectionIndependent = (!self.isST && !self.isLife && selfSec !== '');
+        const isWardOTSection = isWardSectionIndependent && selfSec.toUpperCase().startsWith('OT');
         const secDayOffsetsMap = isWardSectionIndependent ? self.computeSectionDayOffsets() : null;
         const selfSecOffsets = (secDayOffsetsMap && secDayOffsetsMap[selfSec]) ? secDayOffsetsMap[selfSec] : null;
 
@@ -4752,7 +4773,7 @@ class ShiftScheduler {
         const weekSecAvgOff = weekSpans.map(wSpan => {
             let sum = 0;
             wSpan.forEach(d => {
-                const secOff = selfSecOffsets ? (selfSecOffsets[d] || 0) : 0;
+                const secOff = isWardOTSection ? 0 : (selfSecOffsets ? (selfSecOffsets[d] || 0) : 0);
                 let selfFixedOff = 0;
                 if (self.grid[s][d].isFixed) {
                     const sym = self.grid[s][d].symbol;
@@ -4768,15 +4789,16 @@ class ShiftScheduler {
 
         distributionPatterns.sort((a, b) => {
             let costA = 0, costB = 0;
+            const secWeekWeight = isWardOTSection ? 3.5 : 2.0;
             for (let w = 0; w < totalWeeks; w++) {
                 const wLen = weekSpans[w].length;
                 if (isWardSectionIndependent) {
-                    // 一般病棟: 自セクション単体の均等化のみを最優先（他セクション・ST・ハーフマンに引っ張られない）
+                    // 一般病棟: 自セクション単体の均等化のみを最優先（OTは補正0フラット最優先、PTは按分補正込み均等化）
                     const afterSecA = weekSecAvgOff[w] + (a[w] * staffRealW) / wLen;
                     const afterSecB = weekSecAvgOff[w] + (b[w] * staffRealW) / wLen;
                     const idealSecAfter = overallSecAvgOff + (neededOff * staffRealW) / numDays;
-                    costA += Math.pow(afterSecA - idealSecAfter, 2) * wLen * 2.0;
-                    costB += Math.pow(afterSecB - idealSecAfter, 2) * wLen * 2.0;
+                    costA += Math.pow(afterSecA - idealSecAfter, 2) * wLen * secWeekWeight;
+                    costB += Math.pow(afterSecB - idealSecAfter, 2) * wLen * secWeekWeight;
                 } else {
                     const afterAvgA = weekCurrentAvgOff[w] + (a[w] * staffRealW) / wLen;
                     const afterAvgB = weekCurrentAvgOff[w] + (b[w] * staffRealW) / wLen;
@@ -4812,26 +4834,29 @@ class ShiftScheduler {
 
             for (const d of days) {
                 // ★ ver.43.1: 方式ごとの日別選好バイアスを強化（ハード制約は維持しつつ確実に別アプローチへ誘導）
+                const stratScale = isWardOTSection ? 0.45 : 1.0;
                 if (strategyModeLocal === 1) {
                     // 後半・下部優先: 後半の日ほど休日配置・パターン選択を強く誘導
-                    score += (d / numDays) * 45;
+                    score += (d / numDays) * 45 * stratScale;
                 } else if (strategyModeLocal === 2) {
                     // 厳しい日・希望集中優先: すでに休みが集中している日を避けて分散させるバイアス
-                    score -= (dailyOffCounts && dailyOffCounts[d] ? dailyOffCounts[d] * 25 : 0);
+                    score -= (dailyOffCounts && dailyOffCounts[d] ? dailyOffCounts[d] * 25 * stratScale : 0);
                 } else if (strategyModeLocal === 3) {
                     // 休日先決めバランス重視: 土日祝の休み確保を強めに評価
                     const di = self.dates && self.dates[d];
                     const isHolDay = di && (di.wIdx === 5 || di.wIdx === 6 || di.isHoliday);
-                    if (isHolDay) score += 60;
+                    if (isHolDay) score += 60 * stratScale;
                 }
                 if (isWardSectionIndependent) {
-                    // ★ ver.42.0: 一般病棟は自セクション（PT A / PT B / OT A / OT B）単体の補正込み均等化のみを最優先！
-                    const secOff = selfSecOffsets ? (selfSecOffsets[d] || 0) : 0;
+                    // ★ ver.44.0: 一般病棟はOTを補正0固定で最優先フラット均等化、PTは按分補正込みで独立均等化
+                    const secOff = isWardOTSection ? 0 : (selfSecOffsets ? (selfSecOffsets[d] || 0) : 0);
                     const secOffAfter = dailySameSecOffCounts[d] + staffRealW + secOff;
                     const secDiff = secOffAfter - expectedSecAvgOffAfterSelf;
-                    score -= secDiff * 130;
+                    const linW = isWardOTSection ? 220 : 130;
+                    const quadW = isWardOTSection ? 160 : 95;
+                    score -= secDiff * linW;
                     if (secDiff > 0) {
-                        score -= Math.pow(secDiff, 2) * 95;
+                        score -= Math.pow(secDiff, 2) * quadW;
                     }
                 } else {
                     const currentOff = dailyOffCounts[d];
@@ -5383,7 +5408,8 @@ class ShiftScheduler {
                 candidates.push({ staffIndex: s, score, team });
             }
 
-            // ★ force モード時に1勤除外や回数上限で候補0名となった場合、1勤制限を緩和して8時可の「○」スタッフから必ず救済選出（土日含む全28日「8時＝1名」死守）
+            // ★ force モード時に1勤除外や回数上限で候補0名となった場合、1勤制限・回数上限を緩和して8時可の「○」スタッフから救済選出
+            // ★ ver.44.0 監査修正: 救済ループでも「休み〜休み間に8時は1回まで（hasH8InSameWorkBlock）」を最優先死守！
             if (candidates.length === 0 && force) {
                 for (let s = 0; s < this.numStaff; s++) {
                     if (this.staffList[s].isUnused || this.staffList[s].isSectionChief || !this.staffList[s].can8) continue;
@@ -5400,7 +5426,8 @@ class ShiftScheduler {
                         if (totalFloorSched >= 2 && remS < 2) continue;
                     }
                     const team = getStaffTeam(s);
-                    candidates.push({ staffIndex: s, score: counts[s] * 100000 - (d - lastAssignedDay[s]), team });
+                    const sameBlockPenalty = this.hasH8InSameWorkBlock(s, d) ? 100000000 : 0;
+                    candidates.push({ staffIndex: s, score: sameBlockPenalty + counts[s] * 100000 - (d - lastAssignedDay[s]), team });
                 }
             }
 
@@ -5906,8 +5933,10 @@ class ShiftScheduler {
      * 3. 中継日(midDay)を介した2ステップ連鎖スワップ（週休2日制約を守りつつ異なる週の間の実数合計の凹凸を平坦化）
      */
     /**
-     * ★ ver.42.0: フロア全体の日別補正（dayOffsets）を各セクション（PT A / PT B / OT A / OT B 等）の
-     * 有効スタッフ人数比率で按分し、端数を累積残差法（0.5刻み）で均等に振り分ける
+     * ★ ver.44.0: フロア全体の日別補正（dayOffsets）のセクション按分エンジン
+     * - 一般病棟（1階〜南）: OT セクション（OT A / OT B / OT 2 / OT 3）は常に 0 固定。
+     *   プラス・マイナス補正はすべて PT セクション群（PT A / PT B / PT 2 / PT 3）の
+     *   有効スタッフ人数比率のみで全額按分し、端数を累積残差法（0.5刻み）で均等に振り分ける。
      */
     computeSectionDayOffsets() {
         const secGroups = {};
@@ -5931,9 +5960,25 @@ class ShiftScheduler {
         secNames.forEach(sec => { result[sec] = new Array(this.numDays).fill(0); });
         if (secNames.length === 0 || totalCap <= 0) return result;
 
+        // ★ ver.44.0: 一般病棟では OT は常に 0 固定、PT セクションのみで日別補正全額を按分吸収
+        const isOTSec = (sec) => sec.toUpperCase().startsWith('OT');
+        const isPTSec = (sec) => sec.toUpperCase().startsWith('PT');
+        let targetSecNames = secNames;
+        if (!this.isST && !this.isLife) {
+            const ptSecs = secNames.filter(isPTSec);
+            if (ptSecs.length > 0) {
+                targetSecNames = ptSecs;
+            } else {
+                const nonOtSecs = secNames.filter(sec => !isOTSec(sec));
+                if (nonOtSecs.length > 0) targetSecNames = nonOtSecs;
+            }
+        }
+        const targetTotalCap = targetSecNames.reduce((sum, sec) => sum + (secCap[sec] || 0), 0);
+        if (targetSecNames.length === 0 || targetTotalCap <= 0) return result;
+
         // 累積残差（0.5刻み按分の端数を日ごとに均等配分）
         const accum = {};
-        secNames.forEach(sec => { accum[sec] = 0; });
+        targetSecNames.forEach(sec => { accum[sec] = 0; });
 
         for (let d = 0; d < this.numDays; d++) {
             const dayOff = (this.dayOffsets && this.dayOffsets[d]) ? Number(this.dayOffsets[d]) : 0;
@@ -5945,8 +5990,8 @@ class ShiftScheduler {
             const assignedUnits = {};
             let usedUnits = 0;
 
-            secNames.forEach(sec => {
-                const exact = totalUnits * (secCap[sec] / totalCap) + accum[sec];
+            targetSecNames.forEach(sec => {
+                const exact = totalUnits * (secCap[sec] / targetTotalCap) + accum[sec];
                 const base = Math.max(0, Math.floor(exact + 1e-9));
                 assignedUnits[sec] = base;
                 usedUnits += base;
@@ -5955,9 +6000,9 @@ class ShiftScheduler {
             // 残り端数ユニットを (exact - base) が大きいセクションへ順に1ユニット（0.5）ずつ均等配分
             let rem = totalUnits - usedUnits;
             if (rem > 0) {
-                const order = secNames.slice().sort((a, b) => {
-                    const remA = (totalUnits * (secCap[a] / totalCap) + accum[a]) - assignedUnits[a];
-                    const remB = (totalUnits * (secCap[b] / totalCap) + accum[b]) - assignedUnits[b];
+                const order = targetSecNames.slice().sort((a, b) => {
+                    const remA = (totalUnits * (secCap[a] / targetTotalCap) + accum[a]) - assignedUnits[a];
+                    const remB = (totalUnits * (secCap[b] / targetTotalCap) + accum[b]) - assignedUnits[b];
                     return remB - remA;
                 });
                 for (let k = 0; k < rem && k < order.length; k++) {
@@ -5965,8 +6010,8 @@ class ShiftScheduler {
                 }
             }
 
-            secNames.forEach(sec => {
-                const exact = totalUnits * (secCap[sec] / totalCap) + accum[sec];
+            targetSecNames.forEach(sec => {
+                const exact = totalUnits * (secCap[sec] / targetTotalCap) + accum[sec];
                 accum[sec] = exact - assignedUnits[sec];
                 result[sec][d] = Number((sign * assignedUnits[sec] * 0.5).toFixed(2));
             });
@@ -5975,9 +6020,9 @@ class ShiftScheduler {
     }
 
     /**
-     * ★ ver.42.0: 一般病棟（1階〜南）専用・セクション独立均等化エンジン
-     * 他チームやPT・OT・ST・ハーフマンに関係なく、PT A / PT B / OT A / OT B それぞれが
-     * 独立して28日間均等（人数比按分した補正を考慮）になるよう直接スワップ＋2手チェーンで平坦化する。
+     * ★ ver.44.0: 一般病棟（1階〜南）専用・OT最優先セクション独立均等化エンジン
+     * - OT（OT A / OT B / OT 2 / OT 3）を最優先で処理し、補正0固定で28日間フラットに独立均等化。
+     * - PT（PT A / PT B / PT 2 / PT 3）は人数比率で全額按分された補正を吸収しながら独立均等化。
      */
     balanceEachSectionIndependently() {
         const secOffsetsMap = this.computeSectionDayOffsets();
@@ -5991,10 +6036,21 @@ class ShiftScheduler {
             secStaffMap[sec].push(s);
         }
 
-        for (const sec of Object.keys(secStaffMap)) {
+        // ★ ver.44.0: OT セクションを最優先で先頭に配置して処理
+        const orderedSecs = Object.keys(secStaffMap).sort((a, b) => {
+            const aIsOT = a.toUpperCase().startsWith('OT') ? 0 : 1;
+            const bIsOT = b.toUpperCase().startsWith('OT') ? 0 : 1;
+            if (aIsOT !== bIsOT) return aIsOT - bIsOT;
+            return a.localeCompare(b);
+        });
+
+        for (const sec of orderedSecs) {
             const members = secStaffMap[sec];
             if (members.length <= 1) continue;
-            const secOffs = secOffsetsMap[sec] || new Array(this.numDays).fill(0);
+            const isOT = sec.toUpperCase().startsWith('OT');
+            const secOffs = isOT ? new Array(this.numDays).fill(0) : (secOffsetsMap[sec] || new Array(this.numDays).fill(0));
+            const maxIter1 = isOT ? 400 : 300;
+            const maxIter2 = isOT ? 120 : 80;
 
             const getSecLoad = (d) => {
                 const raw = this.getDailyRealWorkBase(d, members);
@@ -6002,7 +6058,7 @@ class ShiftScheduler {
             };
 
             // Stage 1: 自セクション内の1手直接スワップで最大−最小幅と分散を極限まで圧縮
-            for (let iter = 0; iter < 250; iter++) {
+            for (let iter = 0; iter < maxIter1; iter++) {
                 const daily = [];
                 for (let d = 0; d < this.numDays; d++) daily.push({ day: d, load: getSecLoad(d) });
                 daily.sort((a, b) => b.load - a.load);
@@ -6042,12 +6098,12 @@ class ShiftScheduler {
             }
 
             // Stage 2: 自セクション内の中継日2手チェーン（週またぎの詰まりを解消）
-            for (let iter = 0; iter < 60; iter++) {
+            for (let iter = 0; iter < maxIter2; iter++) {
                 const loads = [];
                 for (let d = 0; d < this.numDays; d++) loads.push(getSecLoad(d));
                 const maxL = Math.max(...loads);
                 const minL = Math.min(...loads);
-                if (maxL - minL <= 1.01) break;
+                if (maxL - minL <= (isOT ? 0.51 : 1.01)) break;
 
                 const highDays = [];
                 const lowDays = [];
@@ -6067,6 +6123,7 @@ class ShiftScheduler {
                                 const w1 = this.staffList[s1].isHalf ? 0.5 : 1.0;
                                 if (loads[hD] - loads[lD] <= w1 + 0.01) continue;
                                 if (this.grid[s1][hD].isFixed || this.grid[s1][midD].isFixed) continue;
+                                if (this.grid[s1][hD].isAfterPreSpecial || this.grid[s1][midD].isAfterPreSpecial) continue;
                                 if (this.grid[s1][hD].symbol !== SYMBOLS.WORK || this.grid[s1][midD].symbol !== SYMBOLS.OFF) continue;
 
                                 this.setSymbol(s1, hD, SYMBOLS.OFF, false);
@@ -6083,6 +6140,7 @@ class ShiftScheduler {
                                     const w2 = this.staffList[s2].isHalf ? 0.5 : 1.0;
                                     if (Math.abs(w1 - w2) > 0.01) continue;
                                     if (this.grid[s2][midD].isFixed || this.grid[s2][lD].isFixed) continue;
+                                    if (this.grid[s2][midD].isAfterPreSpecial || this.grid[s2][lD].isAfterPreSpecial) continue;
                                     if (this.grid[s2][midD].symbol !== SYMBOLS.WORK || this.grid[s2][lD].symbol !== SYMBOLS.OFF) continue;
 
                                     this.setSymbol(s2, midD, SYMBOLS.OFF, false);
@@ -6517,6 +6575,8 @@ class ShiftScheduler {
                         if (!this.staffList[s].can8) continue;
                         if (this.isSouth && this.getSubFloor(s) !== '南3' && this.getSubFloor(s) !== '南2') continue;
                         if (this.grid[s][d].symbol === SYMBOLS.WORK && !this.grid[s][d].isFixed) {
+                            // ★ ver.44.0 監査修正: 8時補修でも「休み〜休み間に8時は1回まで」を厳守
+                            if (this.hasH8InSameWorkBlock(s, d)) continue;
                             // ★ スケ可保護: このスタッフを8時に変更しても、当日のスケ可かつ日勤○が2名以上残るか
                             if (this.staffList[s].canSched) {
                                 let remSchedWork = 0;
@@ -6667,52 +6727,57 @@ class ShiftScheduler {
     }
 
     balanceDailyWorkforce() {
-        const sections = ['PT A', 'PT B', 'OT A', 'OT B', 'PT 2', 'PT 3', 'OT 2', 'OT 3', 'ST'];
+        if (!this.isST && !this.isLife) {
+            // ★ ver.44.0: 一般病棟（1階〜南）は OT最優先フラット（補正0固定）＆ PT全額補正吸収の独立均等化のみを実行
+            this.balanceEachSectionIndependently();
+        } else {
+            const sections = ['PT A', 'PT B', 'OT A', 'OT B', 'PT 2', 'PT 3', 'OT 2', 'OT 3', 'ST'];
 
-        // 1. まず全体の実数合計（realWork）を徹底的に平坦化（セクションバランスも考慮してスタッフ選出）
-        this.balanceGlobalWithOffsets();
+            // 1. まず全体の実数合計（realWork）を徹底的に平坦化（セクションバランスも考慮してスタッフ選出）
+            this.balanceGlobalWithOffsets();
 
-        // 2. 各セクション単体およびA/Bチーム合算での1名スワップ平準化
-        sections.forEach(secName => {
-            const secStaff = [];
+            // 2. 各セクション単体およびA/Bチーム合算での1名スワップ平準化
+            sections.forEach(secName => {
+                const secStaff = [];
+                for (let s = 0; s < this.numStaff; s++) {
+                    if (!this.staffList[s].isUnused && this.staffList[s].section === secName) {
+                        secStaff.push(s);
+                    }
+                }
+                if (secStaff.length > 0) {
+                    this.balanceGroupWorkforce(secStaff);
+                }
+            });
+
+            // Aチーム合算（PT A/2 + OT A/2）・Bチーム合算（PT B/3 + OT B/3）のグループ平準化
+            const teamAStaff = [];
+            const teamBStaff = [];
             for (let s = 0; s < this.numStaff; s++) {
-                if (!this.staffList[s].isUnused && this.staffList[s].section === secName) {
-                    secStaff.push(s);
+                if (this.staffList[s].isUnused) continue;
+                const sec = this.staffList[s].section || '';
+                if (sec === 'PT A' || sec === 'OT A' || sec === 'PT 2' || sec === 'OT 2') teamAStaff.push(s);
+                else if (sec === 'PT B' || sec === 'OT B' || sec === 'PT 3' || sec === 'OT 3') teamBStaff.push(s);
+            }
+            if (teamAStaff.length > 0) this.balanceGroupWorkforce(teamAStaff);
+            if (teamBStaff.length > 0) this.balanceGroupWorkforce(teamBStaff);
+
+            const unassignedStaff = [];
+            for (let s = 0; s < this.numStaff; s++) {
+                if (!this.staffList[s].isUnused && !this.staffList[s].section) {
+                    unassignedStaff.push(s);
                 }
             }
-            if (secStaff.length > 0) {
-                this.balanceGroupWorkforce(secStaff);
+            if (unassignedStaff.length > 0) {
+                this.balanceGroupWorkforce(unassignedStaff);
             }
-        });
 
-        // Aチーム合算（PT A/2 + OT A/2）・Bチーム合算（PT B/3 + OT B/3）のグループ平準化
-        const teamAStaff = [];
-        const teamBStaff = [];
-        for (let s = 0; s < this.numStaff; s++) {
-            if (this.staffList[s].isUnused) continue;
-            const sec = this.staffList[s].section || '';
-            if (sec === 'PT A' || sec === 'OT A' || sec === 'PT 2' || sec === 'OT 2') teamAStaff.push(s);
-            else if (sec === 'PT B' || sec === 'OT B' || sec === 'PT 3' || sec === 'OT 3') teamBStaff.push(s);
+            // 3. ★ 2名同時クロススワップ＆加減枠連動によるセクション単体（PT A/PT B/OT A/OT B）＆チーム合算（PT A+OT A / PT B+OT B）平準化
+            this.balanceSectionAndTeamWorkforce();
+
+            // 4. 全体の実数合計（realWork）を仕上げ平坦化し、再度クロススワップでセクション・チーム内訳を整える
+            this.balanceGlobalWithOffsets();
+            this.balanceSectionAndTeamWorkforce();
         }
-        if (teamAStaff.length > 0) this.balanceGroupWorkforce(teamAStaff);
-        if (teamBStaff.length > 0) this.balanceGroupWorkforce(teamBStaff);
-
-        const unassignedStaff = [];
-        for (let s = 0; s < this.numStaff; s++) {
-            if (!this.staffList[s].isUnused && !this.staffList[s].section) {
-                unassignedStaff.push(s);
-            }
-        }
-        if (unassignedStaff.length > 0) {
-            this.balanceGroupWorkforce(unassignedStaff);
-        }
-
-        // 3. ★ 2名同時クロススワップ＆加減枠連動によるセクション単体（PT A/PT B/OT A/OT B）＆チーム合算（PT A+OT A / PT B+OT B）平準化
-        this.balanceSectionAndTeamWorkforce();
-
-        // 4. 全体の実数合計（realWork）を仕上げ平坦化し、再度クロススワップでセクション・チーム内訳を整える
-        this.balanceGlobalWithOffsets();
-        this.balanceSectionAndTeamWorkforce();
 
         // 連勤違反の自動リペアパス（公休数を変えずに同スタッフ内の余剰休日とスワップ）
         for (let s = 0; s < this.numStaff; s++) {
@@ -7140,14 +7205,16 @@ class ShiftScheduler {
 
         // ★ 係長は平日に未固定の「休」を入れることを禁止（スワップ平準化等で平日が休みに変わるのを完全防止！）
         if (staff.isSectionChief) {
-            const maxWeekdayOff = this.getMaxAllowedUnfixedWeekdayOffForSectionChief(s);
+            const maxWeekdayOff = this.getMaxAllowedUnfixedWeekdayOffForSectionChief(s) + (Math.abs((this.options.standardHolidays || 8) - 8.5) < 0.01 ? 0.5 : 0);
             let unfixedWeekdayOff = 0;
             for (let d = 0; d < this.numDays; d++) {
-                if (!this.grid[s][d].isFixed && !this.grid[s][d].isAfterPreSpecial && this.isWeekdayIndex(d) && isHolidaySymbol(this.grid[s][d].symbol)) {
-                    unfixedWeekdayOff++;
+                if (!this.grid[s][d].isFixed && !this.grid[s][d].isAfterPreSpecial && this.isWeekdayIndex(d)) {
+                    const sym = this.grid[s][d].symbol;
+                    if (sym === SYMBOLS.HALF_WORK_OFF || sym === SYMBOLS.HALF_OFF_WORK) unfixedWeekdayOff += 0.5;
+                    else if (isHolidaySymbol(sym)) unfixedWeekdayOff += 1.0;
                 }
             }
-            if (unfixedWeekdayOff > maxWeekdayOff) return false;
+            if (unfixedWeekdayOff > maxWeekdayOff + 0.01) return false;
         }
 
         const sequence = [];
@@ -7673,8 +7740,9 @@ class ShiftScheduler {
             const isRefPass = (refDays > 0 && (offDays + refDays >= 9.0 || (Math.abs(offDays + refDays - (this.options.standardHolidays + 1.0)) < 0.01)));
 
             if (Math.abs(this.options.standardHolidays - 8.5) < 0.01) {
-                if (offDays !== 8.0 && offDays !== 9.0 && !isRefPass) {
-                    errors.push(`【スタッフ No.${staff.id} ${staff.name}】公休日数が${offDays}日です（8.5日調整要件: 8日または9日）。`);
+                // ★ ver.44.0 監査修正: 最終ターム（8.5日設定）は全員ピッタリ8.5日必須（validateScheduleGridと完全統一）
+                if (Math.abs(offDays - 8.5) >= 0.01) {
+                    errors.push(`【スタッフ No.${staff.id} ${staff.name}】公休日数が${offDays}日です（最終ターム8.5日設定要件: ピッタリ8.5日）。`);
                 }
             } else {
                 if (!isStandardPass && !isRefPass) {

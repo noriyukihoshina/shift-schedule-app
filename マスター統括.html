@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>勤務予定表 自動作成システム - マスター統括</title>
-    <link rel="stylesheet" href="style.css?v=20261222v431">
+    <link rel="stylesheet" href="style.css?v=20261222v440">
 </head>
 <body>
 
@@ -198,12 +198,6 @@
                         <div style="font-size: 0.8rem; color: #047857;">実務で発生する平日出勤人数・実数の上下ブレ（14.5名等）を、各階の制約（連勤・週休2日・特殊勤務翌日休）を守りながら自動スワップして最小化します</div>
                     </div>
                 </div>
-                                            <button class="btn btn-primary" id="masterBalanceWeekdayBtnStats" style="font-size: 0.78rem; padding: 3px 10px; font-weight: 800; background: #2563eb; border-color: #1d4ed8; color: white;" title="全病棟の平日（月〜金）の出勤実数ブレを最小化します">
-                                ⚡ 平日ブレ最小化
-                            </button>
-                            <button class="btn btn-danger" id="masterBalanceWeekendBtnStats" style="font-size: 0.78rem; padding: 3px 10px; font-weight: 800; background: #dc2626; border-color: #b91c1c; color: white;" title="全病棟の土日祝（-8枠内）の出勤実数ブレを最小化します">
-                                ⚡ 休日ブレ最小化
-                            </button>
             </div>
             <div class="stats-grid">
                 <!-- 1. 平日の出勤人数（平準化状況 & 平均） -->
@@ -411,8 +405,8 @@
             password: '77777'
         };
     </script>
-    <script src="solver.js?v=20261222v431"></script>
-    <script src="app.js?v=20261222v431"></script>
+    <script src="solver.js?v=20261222v440"></script>
+    <script src="app.js?v=20261222v440"></script>
 </body>
 </html>
 

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>勤務予定表 自動作成システム - マスターテーブル</title>
-    <link rel="stylesheet" href="style.css?v=20261222v431">
+    <link rel="stylesheet" href="style.css?v=20261222v440">
 </head>
 <body class="theme-master">
 
@@ -224,12 +224,6 @@
                     </div>
                 </div>
                 <div style="display: flex; gap: 8px;">
-                    <button class="btn btn-primary" id="masterBalanceWeekdayBtnStats" style="background: #2563eb; border-color: #1d4ed8; color: white; font-weight: 800; font-size: 0.88rem; padding: 8px 16px; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 4px rgba(37,99,235,0.25); cursor: pointer;" title="全フロア合算の平日出勤実数ブレを各階の公休スワップで最小化（平準化）します">
-                        ⚡ 平日ブレ最小化
-                    </button>
-                    <button class="btn btn-danger" id="masterBalanceWeekendBtnStats" style="background: #dc2626; border-color: #b91c1c; color: white; font-weight: 800; font-size: 0.88rem; padding: 8px 16px; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 4px rgba(220,38,38,0.25); cursor: pointer;" title="全フロア合算の休日（土日祝日）出勤実数ブレを各階の公休スワップで最小化（平準化）します">
-                        ⚡ 休日ブレ最小化
-                    </button>
                 </div>
             </div>
             <div class="stats-grid">
@@ -457,8 +451,8 @@
             theme: 'theme-master'
         };
     </script>
-    <script src="solver.js?v=20261222v431"></script>
-    <script src="app.js?v=20261222v431"></script>
+    <script src="solver.js?v=20261222v440"></script>
+    <script src="app.js?v=20261222v440"></script>
 </body>
 </html>
 
