@@ -648,6 +648,23 @@ td[data-sym="8時"].conflict-highlight {
     z-index: 10 !important;
 }
 
+/* ★ ユーザー指示 (ver.44.1): 制約エラーの青い網掛けがかかっても、希望勤務（.fixed-cell）の赤字は隠さず維持する */
+.fixed-cell.conflict-highlight,
+td.fixed-cell.conflict-highlight,
+.day-cell.fixed-cell.conflict-highlight,
+body .sheet-table tbody td.fixed-cell.conflict-highlight,
+.cell-special-early.fixed-cell.conflict-highlight,
+.cell-special-late.fixed-cell.conflict-highlight,
+.cell-special-eve.fixed-cell.conflict-highlight,
+.cell-special-h8.fixed-cell.conflict-highlight,
+td[data-sym="早"].fixed-cell.conflict-highlight,
+td[data-sym="遅"].fixed-cell.conflict-highlight,
+td[data-sym="E"].fixed-cell.conflict-highlight,
+td[data-sym="8時"].fixed-cell.conflict-highlight {
+    color: #dc2626 !important;
+    text-shadow: 0 0 2px rgba(255, 255, 255, 0.9);
+}
+
 /* フッター集計行 */
 .sheet-table tfoot th,
 .sheet-table tfoot td {

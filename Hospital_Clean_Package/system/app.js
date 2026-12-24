@@ -14838,11 +14838,136 @@ function renderMasterIntegrationView() {
         }
     });
 
+    // ★ ユーザー指示 (ver.44.1): コピペモード貼り付け共通処理（希望勤務/赤字セル上書き時は必ず確認モーダルを表示）
+    function applyCopyModePaste(activeCell, rawNewSym, toastSuffix = '') {
+        if (!activeCell) return;
+        const newSym = String(rawNewSym ?? '').trim().replace(/[◦•･◯〇●]/g, '○');
+        const oldSym = (activeCell.dataset.sym !== undefined && activeCell.dataset.sym !== '')
+            ? activeCell.dataset.sym
+            : activeCell.textContent.trim();
+
+        // 1. マスターテーブルの展開セル（.master-editable-cell）への貼り付け
+        if (activeCell.classList.contains('master-editable-cell')) {
+            const isMasterFixed = activeCell.classList.contains('fixed-cell');
+            const executeMasterPaste = () => {
+                updateMasterIntegrationCell(activeCell, newSym);
+                showToast(`📋 【${newSym || '空欄'}】を貼り付けました${toastSuffix}`);
+            };
+            if (isMasterFixed && oldSym !== newSym && typeof showConfirmEditFixedModal === 'function') {
+                const dayIdx = parseInt(activeCell.dataset.day, 10);
+                const term = getTermInfo();
+                const dateInfo = (!isNaN(dayIdx) && term && term.dates && term.dates[dayIdx]) ? term.dates[dayIdx] : null;
+                showConfirmEditFixedModal({
+                    staffId: activeCell.dataset.staffId || '',
+                    staffName: activeCell.dataset.staffName || 'スタッフ',
+                    dateLabel: dateInfo ? `${dateInfo.label} (${dateInfo.weekday})` : `${dayIdx + 1}日目`,
+                    oldSym: oldSym || '（空欄）',
+                    newSym: newSym || '（空欄）'
+                }, executeMasterPaste);
+            } else {
+                executeMasterPaste();
+            }
+            return;
+        }
+
+        const s = parseInt(activeCell.dataset.s, 10);
+        const d = parseInt(activeCell.dataset.d, 10);
+        const type = activeCell.dataset.type;
+
+        // 2. 通常テーブルの固定希望（赤字・isFixed）セル判定
+        let isFixedTarget = activeCell.classList.contains('fixed-cell');
+        if (!isFixedTarget && !isNaN(s) && !isNaN(d) && lastSolveResult && lastSolveResult.grid && lastSolveResult.grid[s] && lastSolveResult.grid[s][d]) {
+            const c = lastSolveResult.grid[s][d];
+            const isRef = isRefreshHolidaySymbol(c.symbol || '');
+            if (c.isFixed && !isRef) isFixedTarget = true;
+        }
+
+        const executeNormalPaste = () => {
+            pushHistory();
+
+            // 入力データ（staffList）の更新
+            if (!isNaN(s) && staffList[s]) {
+                if (type === 'prev') {
+                    const p = parseInt(activeCell.dataset.p, 10);
+                    if (!isNaN(p)) staffList[s].prevDays[p] = newSym;
+                } else if (!isNaN(d)) {
+                    staffList[s].days[d] = newSym;
+                }
+            }
+
+            // 出力データ（lastSolveResult / lastScheduler）の更新
+            let updatedOutput = false;
+            if (!isNaN(s) && !isNaN(d)) {
+                if (lastSolveResult && lastSolveResult.grid && lastSolveResult.grid[s] && lastSolveResult.grid[s][d]) {
+                    lastSolveResult.grid[s][d].symbol = newSym;
+                    updatedOutput = true;
+                }
+                if (lastScheduler && lastScheduler.grid && lastScheduler.grid[s] && lastScheduler.grid[s][d]) {
+                    lastScheduler.grid[s][d].symbol = newSym;
+                    updatedOutput = true;
+                }
+            }
+
+            activeCell.textContent = newSym;
+            applySpecialDutyCellClass(activeCell, newSym);
+
+            // リアルタイム再集計＆画面再描画
+            const activeTabId = document.querySelector('.tab-panel.active')?.id;
+            if (updatedOutput && lastScheduler) {
+                const newStats = lastScheduler.calculateStats();
+                if (lastSolveResult) lastSolveResult.stats = newStats;
+                renderOutputTable(lastSolveResult.grid, newStats);
+                if (typeof renderStatsDashboard === 'function') renderStatsDashboard(newStats);
+                if (activeTabId === 'outputTab' && typeof checkWorkAreaConstraints === 'function') {
+                    checkWorkAreaConstraints(false);
+                } else if (activeTabId === 'checkTab' && typeof checkFinalConstraints === 'function') {
+                    checkFinalConstraints(false);
+                }
+            } else if (activeTabId === 'inputTab') {
+                renderInputTable();
+            }
+
+            if (isMaster && typeof renderMasterIntegrationView === 'function') {
+                renderMasterIntegrationView();
+            }
+
+            // 貼り付け後もセルの選択表示（.copy-selected-cell）を維持
+            if (selectedCopyCell) selectedCopyCell.classList.remove('copy-selected-cell');
+            const activePanel = document.querySelector('.tab-panel.active');
+            const selector = (type === 'prev')
+                ? `.day-cell[data-type="prev"][data-s="${s}"][data-p="${activeCell.dataset.p}"]`
+                : `.day-cell[data-s="${s}"][data-d="${d}"]`;
+            const newActiveCell = (activePanel ? activePanel.querySelector(selector) : null) || document.querySelector(selector) || activeCell;
+            if (newActiveCell) {
+                newActiveCell.classList.add('copy-selected-cell');
+                selectedCopyCell = newActiveCell;
+            }
+
+            saveCurrentTermToStorage();
+            showToast(`📋 【${newSym || '空欄'}】を貼り付けました${toastSuffix}`);
+        };
+
+        if (isFixedTarget && oldSym !== newSym && typeof showConfirmEditFixedModal === 'function') {
+            const term = getTermInfo();
+            const dateInfo = (!isNaN(d) && term && term.dates && term.dates[d]) ? term.dates[d] : null;
+            const staff = (!isNaN(s) && staffList[s]) ? staffList[s] : { id: '', name: 'スタッフ' };
+            showConfirmEditFixedModal({
+                staffId: staff.id,
+                staffName: staff.name,
+                dateLabel: dateInfo ? `${dateInfo.label} (${dateInfo.weekday})` : `${d + 1}日目`,
+                oldSym: oldSym || '（空欄）',
+                newSym: newSym || '（空欄）'
+            }, executeNormalPaste);
+        } else {
+            executeNormalPaste();
+        }
+    }
+
     // キーボードショートカット Ctrl+C / Ctrl+V
     // ★ ユーザー指示: クリックによる誤貼り付けを廃止し、Ctrl+Cでコピー、Ctrl+Vで貼り付けを確実に実行
     window.addEventListener('keydown', (e) => {
         if (!isCopyMode) return;
-        const activeCell = selectedCopyCell || document.querySelector('.copy-selected-cell') || (document.activeElement && document.activeElement.classList.contains('day-cell') ? document.activeElement : null);
+        const activeCell = selectedCopyCell || document.querySelector('.copy-selected-cell') || (document.activeElement && (document.activeElement.classList.contains('day-cell') || document.activeElement.classList.contains('master-editable-cell')) ? document.activeElement : null);
         
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
             if (activeCell) {
@@ -14855,70 +14980,7 @@ function renderMasterIntegrationView() {
             }
         } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
             if (activeCell && clipboardSymbol !== null) {
-                let newSym = clipboardSymbol;
-
-                // ★ マスターテーブルのセル（.master-editable-cell）への貼り付け処理
-                if (activeCell.classList.contains('master-editable-cell')) {
-                    updateMasterIntegrationCell(activeCell, newSym);
-                    e.preventDefault();
-                    return;
-                }
-
-                const s = parseInt(activeCell.dataset.s, 10);
-                const d = parseInt(activeCell.dataset.d, 10);
-                const type = activeCell.dataset.type;
-                pushHistory();
-
-                // 1. 入力データ（staffList）の更新
-                if (!isNaN(s) && staffList[s]) {
-                    if (type === 'prev') {
-                        const p = parseInt(activeCell.dataset.p, 10);
-                        if (!isNaN(p)) staffList[s].prevDays[p] = newSym;
-                    } else if (!isNaN(d)) {
-                        staffList[s].days[d] = newSym;
-                    }
-                }
-
-                // 2. 出力データ（lastSolveResult / lastScheduler）の更新
-                let updatedOutput = false;
-                if (!isNaN(s) && !isNaN(d)) {
-                    if (lastSolveResult && lastSolveResult.grid && lastSolveResult.grid[s] && lastSolveResult.grid[s][d]) {
-                        lastSolveResult.grid[s][d].symbol = newSym;
-                        updatedOutput = true;
-                    }
-                    if (lastScheduler && lastScheduler.grid && lastScheduler.grid[s] && lastScheduler.grid[s][d]) {
-                        lastScheduler.grid[s][d].symbol = newSym;
-                        updatedOutput = true;
-                    }
-                }
-
-                activeCell.textContent = newSym;
-                applySpecialDutyCellClass(activeCell, newSym);
-
-                // 3. リアルタイム再集計＆画面再描画（個人集計列＆フッター日別集計行の即時更新）
-                if (updatedOutput && lastScheduler) {
-                    const newStats = lastScheduler.calculateStats();
-                    if (lastSolveResult) lastSolveResult.stats = newStats;
-                    renderOutputTable(lastSolveResult.grid, newStats);
-                    if (typeof renderStatsDashboard === 'function') renderStatsDashboard(newStats);
-                } else if (document.getElementById('inputTab')?.classList.contains('active')) {
-                    renderInputTable();
-                }
-
-                if (isMaster && typeof renderMasterIntegrationView === 'function') {
-                    renderMasterIntegrationView();
-                }
-
-                // 貼り付け後もセルの選択表示（.copy-selected-cell）を維持
-                if (selectedCopyCell) selectedCopyCell.classList.remove('copy-selected-cell');
-                const newActiveCell = document.querySelector(`.day-cell[data-s="${s}"][data-d="${d}"]`) || activeCell;
-                if (newActiveCell) {
-                    newActiveCell.classList.add('copy-selected-cell');
-                    selectedCopyCell = newActiveCell;
-                }
-
-                saveCurrentTermToStorage();
-                showToast(`📋 【${newSym || '空欄'}】を貼り付けました (Ctrl+V)`);
+                applyCopyModePaste(activeCell, clipboardSymbol, ' (Ctrl+V)');
                 e.preventDefault();
             }
         }
@@ -14942,54 +15004,8 @@ function renderMasterIntegrationView() {
 
         pastedText = pastedText.replace(/[◦•･◯〇●]/g, '○');
         clipboardSymbol = pastedText;
-
-        if (activeCell.classList.contains('master-editable-cell')) {
-            updateMasterIntegrationCell(activeCell, pastedText);
-            e.preventDefault();
-        } else {
-            const s = parseInt(activeCell.dataset.s, 10);
-            const d = parseInt(activeCell.dataset.d, 10);
-            const type = activeCell.dataset.type;
-            pushHistory();
-            if (!isNaN(s) && staffList[s]) {
-                if (type === 'prev') {
-                    const p = parseInt(activeCell.dataset.p, 10);
-                    if (!isNaN(p)) staffList[s].prevDays[p] = pastedText;
-                } else if (!isNaN(d)) {
-                    staffList[s].days[d] = pastedText;
-                }
-            }
-            let updatedOutput = false;
-            if (!isNaN(s) && !isNaN(d)) {
-                if (lastSolveResult && lastSolveResult.grid && lastSolveResult.grid[s] && lastSolveResult.grid[s][d]) {
-                    lastSolveResult.grid[s][d].symbol = pastedText;
-                    updatedOutput = true;
-                }
-                if (lastScheduler && lastScheduler.grid && lastScheduler.grid[s] && lastScheduler.grid[s][d]) {
-                    lastScheduler.grid[s][d].symbol = pastedText;
-                    updatedOutput = true;
-                }
-            }
-            activeCell.textContent = pastedText;
-            applySpecialDutyCellClass(activeCell, pastedText);
-            if (updatedOutput && lastScheduler) {
-                const newStats = lastScheduler.calculateStats();
-                if (lastSolveResult) lastSolveResult.stats = newStats;
-                renderOutputTable(lastSolveResult.grid, newStats);
-                if (typeof renderStatsDashboard === 'function') renderStatsDashboard(newStats);
-            } else if (document.getElementById('inputTab')?.classList.contains('active')) {
-                renderInputTable();
-            }
-            if (selectedCopyCell) selectedCopyCell.classList.remove('copy-selected-cell');
-            const newActiveCell = document.querySelector(`.day-cell[data-s="${s}"][data-d="${d}"]`) || activeCell;
-            if (newActiveCell) {
-                newActiveCell.classList.add('copy-selected-cell');
-                selectedCopyCell = newActiveCell;
-            }
-            saveCurrentTermToStorage();
-            showToast(`📋 【${pastedText || '空欄'}】を貼り付けました`);
-            e.preventDefault();
-        }
+        applyCopyModePaste(activeCell, pastedText, '');
+        e.preventDefault();
     });
 
 
